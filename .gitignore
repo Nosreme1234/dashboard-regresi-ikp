@@ -1,0 +1,7 @@
+/*
+!/.gitignore
+!/app.py
+!/requirements.txt
+!/README.md
+!/.streamlit/
+!/aset/

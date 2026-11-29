@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="skyL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FAF8F2"/>
+      <stop offset="48%" stop-color="#F6EAD6"/>
+      <stop offset="82%" stop-color="#EED8B8"/>
+      <stop offset="100%" stop-color="#E5C8A0"/>
+    </linearGradient>
+    <radialGradient id="sunHaloL" cx="76%" cy="40%" r="34%">
+      <stop offset="0%" stop-color="#D97B48" stop-opacity="0.32"/>
+      <stop offset="55%" stop-color="#E8B676" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FAF8F2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mistL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FAF8F2" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#FAF8F2" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="leftScrimL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FAF8F2" stop-opacity="0.90"/>
+      <stop offset="48%" stop-color="#FAF8F2" stop-opacity="0.56"/>
+      <stop offset="76%" stop-color="#FAF8F2" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="420" fill="url(#skyL)"/>
+  <rect width="1200" height="420" fill="url(#sunHaloL)"/>
+  <path d="M 962 118 A 94 94 0 1 1 888 86" fill="none" stroke="#C9962C" stroke-width="3.2" stroke-linecap="round" opacity="0.45"/>
+  <circle cx="912" cy="176" r="68" fill="#C84B31" opacity="0.92"/>
+  <circle cx="912" cy="176" r="68" fill="none" stroke="#FAF8F2" stroke-width="1.5" opacity="0.35"/>
+  <g fill="none" stroke="#1E5468" stroke-width="1.6" stroke-linecap="round" opacity="0.42">
+    <path d="M 730 104 Q 738 96 746 102 Q 754 96 762 104"/>
+    <path d="M 768 122 Q 774 116 780 120 Q 786 116 792 122"/>
+    <path d="M 696 124 Q 701 119 706 123 Q 711 119 716 124"/>
+  </g>
+  <path d="M 0 308 Q 160 256 320 278 T 650 258 Q 765 215 845 170 Q 868 158 892 170 Q 980 220 1110 254 L 1200 264 L 1200 420 L 0 420 Z" fill="#C2CDD3" opacity="0.72"/>
+  <path d="M 816 187 Q 845 168 868 164 Q 892 168 920 187 Q 898 182 886 193 Q 868 179 852 192 Q 836 181 816 187 Z" fill="#FAF8F2" opacity="0.72"/>
+  <rect x="0" y="252" width="1200" height="72" fill="url(#mistL)"/>
+  <path d="M 0 332 Q 190 278 390 304 Q 560 324 720 274 Q 860 232 1015 276 Q 1115 304 1200 282 L 1200 420 L 0 420 Z" fill="#7D9AA8" opacity="0.76"/>
+  <rect x="0" y="295" width="1200" height="65" fill="url(#mistL)" opacity="0.72"/>
+  <path d="M 0 364 Q 145 322 315 344 Q 495 366 675 320 Q 830 282 990 318 Q 1100 342 1200 316 L 1200 420 L 0 420 Z" fill="#3B6E82" opacity="0.82"/>
+  <path d="M 0 392 Q 210 360 440 378 Q 680 394 920 352 Q 1070 330 1200 358 L 1200 420 L 0 420 Z" fill="#1E5468" opacity="0.92"/>
+  <rect width="1200" height="420" fill="url(#leftScrimL)"/>
+</svg>

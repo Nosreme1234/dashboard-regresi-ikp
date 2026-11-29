@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="skyD" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0B1117"/>
+      <stop offset="52%" stop-color="#11202B"/>
+      <stop offset="100%" stop-color="#1B3444"/>
+    </linearGradient>
+    <radialGradient id="moonHaloD" cx="76%" cy="38%" r="32%">
+      <stop offset="0%" stop-color="#D9A441" stop-opacity="0.28"/>
+      <stop offset="48%" stop-color="#5BB3C4" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0B1117" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mistD" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5BB3C4" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#101315" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="leftScrimD" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0C1116" stop-opacity="0.90"/>
+      <stop offset="50%" stop-color="#0C1116" stop-opacity="0.56"/>
+      <stop offset="78%" stop-color="#0C1116" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="420" fill="url(#skyD)"/>
+  <rect width="1200" height="420" fill="url(#moonHaloD)"/>
+  <g fill="#E9E6DF">
+    <circle cx="670" cy="64" r="1.3" opacity="0.65"/>
+    <circle cx="722" cy="92" r="1.0" opacity="0.50"/>
+    <circle cx="776" cy="54" r="1.5" opacity="0.72"/>
+    <circle cx="834" cy="78" r="1.0" opacity="0.45"/>
+    <circle cx="988" cy="58" r="1.4" opacity="0.65"/>
+    <circle cx="1055" cy="96" r="1.2" opacity="0.55"/>
+    <circle cx="1118" cy="66" r="1.6" opacity="0.70"/>
+    <circle cx="1142" cy="134" r="1.0" opacity="0.48"/>
+    <circle cx="614" cy="84" r="1.0" opacity="0.38"/>
+    <circle cx="1020" cy="148" r="1.1" opacity="0.42"/>
+  </g>
+  <path d="M 960 114 A 90 90 0 1 1 886 82" fill="none" stroke="#5BB3C4" stroke-width="2.6" stroke-linecap="round" opacity="0.42"/>
+  <circle cx="912" cy="168" r="58" fill="#E3B857" opacity="0.94"/>
+  <circle cx="912" cy="168" r="58" fill="none" stroke="#FAF8F2" stroke-width="1.2" opacity="0.28"/>
+  <path d="M 0 308 Q 160 256 320 278 T 650 258 Q 765 215 845 170 Q 868 158 892 170 Q 980 220 1110 254 L 1200 264 L 1200 420 L 0 420 Z" fill="#2A4A5B" opacity="0.80"/>
+  <path d="M 816 187 Q 845 168 868 164 Q 892 168 920 187 Q 898 182 886 193 Q 868 179 852 192 Q 836 181 816 187 Z" fill="#8CC5D2" opacity="0.35"/>
+  <rect x="0" y="252" width="1200" height="72" fill="url(#mistD)"/>
+  <path d="M 0 332 Q 190 278 390 304 Q 560 324 720 274 Q 860 232 1015 276 Q 1115 304 1200 282 L 1200 420 L 0 420 Z" fill="#1D3645" opacity="0.88"/>
+  <rect x="0" y="295" width="1200" height="65" fill="url(#mistD)" opacity="0.8"/>
+  <path d="M 0 364 Q 145 322 315 344 Q 495 366 675 320 Q 830 282 990 318 Q 1100 342 1200 316 L 1200 420 L 0 420 Z" fill="#142631" opacity="0.94"/>
+  <path d="M 0 392 Q 210 360 440 378 Q 680 394 920 352 Q 1070 330 1200 358 L 1200 420 L 0 420 Z" fill="#0D1920"/>
+  <rect width="1200" height="420" fill="url(#leftScrimD)"/>
+</svg>
