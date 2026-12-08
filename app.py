@@ -1831,7 +1831,7 @@ def gabung_hasil(per_metode, ctx, n_lipat):
 
     try:
         pi = permutation_importance(pipes[nama_terbaik], X_te, y_te, scoring="neg_root_mean_squared_error",
-                                    n_repeats=20, random_state=42, n_jobs=1)
+                                    n_repeats=30, random_state=42, n_jobs=1)
         penting = pd.DataFrame({"fitur": X_te.columns, "kepentingan": pi.importances_mean,
                                 "sd": pi.importances_std}).sort_values("kepentingan", ascending=False)
     except Exception:
