@@ -1,8 +1,8 @@
-# Dashboard Analisis Regresi IKP 2025
+# Dashboard analisis regresi
 
-Aplikasi Streamlit untuk analisis regresi pada data Indeks Ketahanan Pangan (IKP) 2025 di 514 kabupaten/kota Indonesia (Tugas Besar Data Mining B, Kelompok 2). Pengguna juga dapat mengunggah data CSV atau Excel lain yang memiliki target numerik kontinu.
+Aplikasi Streamlit untuk mengeksplorasi tabel dan membandingkan metode regresi. Unggah CSV atau Excel dari **Sumber data**, pilih kolom target dan prediktor, lalu gunakan **Uji Seluruh Metode**. Tabel tanpa target dapat dibuka untuk eksplorasi. Pemodelan memerlukan target numerik yang bervariasi, minimal 20 observasi dengan target terisi, dan setidaknya satu prediktor yang dapat digunakan.
 
-Dashboard online: https://dashboard-regresi-ikp.streamlit.app/
+**Contoh → IKP 2025** menampilkan studi kasus 514 kabupaten/kota (Data Mining B, Kelompok 2) tanpa mengganti data kerja. Untuk mencoba metode sendiri pada data itu, pilih **Sumber data → Contoh IKP → Gunakan data contoh IKP**.
 
 ## Menjalankan di Lokal
 
@@ -12,7 +12,7 @@ Pastikan Python 3.10 ke atas sudah terpasang, lalu jalankan dari dalam folder in
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-python -m streamlit run app.py
+python -m streamlit run app.py --server.port 8502
 ```
 
 Di macOS atau Linux, aktifkan virtual environment dengan `source .venv/bin/activate`.
@@ -33,4 +33,4 @@ X_baru, _, _, _ = app.siapkan_data(pd.read_csv("data_baru.csv"), paket["cfg"], p
 prediksi = paket["model"].predict(X_baru)
 ```
 
-- Aplikasi di Streamlit Community Cloud akan masuk mode tidur bila lama tidak diakses. Buka tautan dashboard sekitar 5 menit sebelum dipakai presentasi.
+- Pada instalasi lokal, dataset aktif dan pilihan analisis disimpan di SQLite. Melihat pratinjau file atau membuka studi kasus tidak mengganti dataset aktif.

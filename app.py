@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Dashboard analisis regresi Indeks Ketahanan Pangan (IKP) 2025."""
+"""Dashboard regresi untuk data tabel, dengan studi kasus IKP 2025."""
 
 import base64
 import copy
@@ -10,13 +10,15 @@ import json
 import os
 import re
 import sys
-from urllib.parse import quote
 import sqlite3
 import tempfile
 import uuid
 import warnings
+from contextlib import closing
 from datetime import datetime
+from html import escape
 from pathlib import Path
+from textwrap import wrap
 
 import joblib
 import numpy as np
@@ -436,12 +438,8 @@ def tampil(df, **kw):
 
 
 def grafik(fig, **kw):
-    """st.plotly_chart yang kompatibel lintas versi Streamlit."""
-    k = kunci("plt")
-    try:
-        st.plotly_chart(fig, width="stretch", key=k, theme=None, **kw)
-    except Exception:
-        st.plotly_chart(fig, use_container_width=True, key=k, theme=None, **kw)
+    kw.setdefault("alt", fig.layout.title.text)
+    st.plotly_chart(fig, width="stretch", key=kunci("plt"), theme=None, **kw)
 
 
 def fmt(x, d=4):
@@ -454,25 +452,24 @@ def fmt(x, d=4):
 
 
 PALET = {
-    "terang": dict(kertas="#FAF8F2", kartu="#FFFFFF", tinta="#1C1E21", tinta2="#33373B", redup="#6B6A64",
-                   garis="#E2DDD0", aksen="#1E5468", netral="#9FB0BA", abu="#A39E92", oker="#C9962C",
-                   bata="#C84B31", biru="#6E8B9A", zaitun="#5E7A3E"),
-    "gelap": dict(kertas="#101315", kartu="#171B1E", tinta="#E9E6DF", tinta2="#CFCBC2", redup="#9AA3A8",
-                  garis="#262C30", aksen="#5BB3C4", netral="#5D6B73", abu="#6B6F70", oker="#D9A441",
-                  bata="#E07A5F", biru="#8FAFC2", zaitun="#9DB57A"),
+    "terang": dict(kertas="#FAFBF8", kartu="#FFFFFF", tinta="#1F302A", tinta2="#344A40", redup="#53675C",
+                   garis="#CBD6CD", aksen="#24654F", netral="#9EB6A8", abu="#718078", oker="#AC7628",
+                   bata="#B3523E", biru="#537895", zaitun="#7C813B"),
+    "gelap": dict(kertas="#19221F", kartu="#222E29", tinta="#EDF2EB", tinta2="#D2DED5", redup="#AEC0B4",
+                  garis="#415249", aksen="#91CFAD", netral="#769487", abu="#A1A99F", oker="#D8AC66",
+                  bata="#ED9C88", biru="#90B9D5", zaitun="#C3CA83"),
 }
-FONT_TEKS = "Plus Jakarta Sans, system-ui, sans-serif"
-FONT_JUDUL = "Shippori Mincho, Georgia, serif"
+FONT_TEKS = "Source Sans Pro, Source Sans 3, Segoe UI, sans-serif"
 
 
 def _template(p):
     t = go.layout.Template(pio.templates["plotly_white"])
     t.layout.update(
         colorway=[p["aksen"], p["oker"], p["bata"], p["biru"], p["abu"], p["zaitun"]],
-        font=dict(family=FONT_TEKS, size=12.5, color=p["tinta2"]),
-        title=dict(font=dict(family=FONT_JUDUL, size=17, color=p["tinta"]), x=0, xanchor="left"),
-        xaxis=dict(showgrid=False, showline=True, linecolor=p["tinta"], linewidth=1, ticks="outside",
-                   tickcolor=p["tinta"], ticklen=4, zeroline=False),
+        font=dict(family=FONT_TEKS, size=14, color=p["tinta2"]),
+        title=dict(font=dict(family=FONT_TEKS, size=17, color=p["tinta"]), x=0, xanchor="left"),
+        xaxis=dict(showgrid=False, showline=True, linecolor=p["garis"], linewidth=1, ticks="outside",
+                   tickcolor=p["garis"], ticklen=4, zeroline=False),
         yaxis=dict(showgrid=True, gridcolor=p["garis"], griddash="dot", showline=False, zeroline=False),
         hoverlabel=dict(bgcolor=p["kertas"], bordercolor=p["tinta"], font=dict(family=FONT_TEKS, color=p["tinta"], size=12)),
         colorscale=dict(diverging=[[0, p["biru"]], [0.5, p["kertas"]], [1, p["aksen"]]]),
@@ -487,9 +484,6 @@ pio.templates["editorial_gelap"] = _template(PALET["gelap"])
 
 def tema_gelap():
     try:
-        # config.toml mengunci tema krem (base = "light"); st.context melaporkan preferensi sistem, bukan tema yang tampil
-        if st.get_option("theme.base") == "light":
-            return False
         return getattr(st.context.theme, "type", None) == "dark"
     except Exception:
         return False
@@ -515,44 +509,21 @@ def warna_keluarga():
 
 GAYA_CSS = """
 <style>
-/* Warna dan font utama ada di .streamlit/config.toml. CSS ini tidak menyentuh font ikon Material. */
-.stMainBlockContainer { max-width: 1320px; padding-left: 3rem; padding-right: 3rem; }
-[data-testid="stMarkdownContainer"] > p,
-[data-testid="stMarkdownContainer"] > ul,
-[data-testid="stMarkdownContainer"] > ol { max-width: 82ch; }
-[data-testid="stAlert"] [data-testid="stMarkdownContainer"] > p { max-width: none; }
-h1 { line-height: 1.15; text-wrap: balance; padding-bottom: 0.45rem;
-     border-bottom: 1.5px solid currentColor; margin-bottom: 0.75rem; }
-h2, h3, h4 { text-wrap: balance; }
-[data-testid="stMetric"] {
-  border: 0 !important; border-radius: 0 !important; background: transparent !important;
-  border-top: 1.5px solid color-mix(in srgb, currentColor 85%, transparent) !important;
-  padding: 0.55rem 0 0 !important;
-}
-[data-testid="stMetricLabel"] p { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.72; }
-[data-testid="stMetricValue"] { font-family: 'Shippori Mincho', Georgia, serif; font-variant-numeric: lining-nums tabular-nums; }
-[data-testid="stExpander"] details {
-  border: 0; border-radius: 0;
-  border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-}
-[data-testid="stExpander"] + div [data-testid="stExpander"] details { border-top: 0; }
-[data-testid="stTabs"] button[role="tab"] { font-weight: 500; }
-[data-baseweb="tag"], [data-testid="stMultiSelect"] [data-tag] { background: rgba(127, 127, 127, 0.16) !important; color: inherit !important; }
-[data-baseweb="tag"] span, [data-baseweb="tag"] svg, [data-testid="stMultiSelect"] [data-tag] span, [data-testid="stMultiSelect"] [data-tag] svg { color: inherit !important; fill: currentColor !important; }
-[data-testid="stCaptionContainer"] { font-style: italic; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
-  outline: 2px solid currentColor; outline-offset: 2px;
-}
-@keyframes muncul { from { opacity: 0; } to { opacity: 1; } }
-[data-testid="stPlotlyChart"], [data-testid="stDataFrame"] { animation: muncul 200ms ease-out both; }
-@media (max-width: 640px) {
-  .stMainBlockContainer { padding-left: 1rem; padding-right: 1rem; }
-  [data-testid="stMetricValue"] { font-size: 1.4rem; }
-}
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}
+.stMainBlockContainer { max-width: 1320px; padding-inline: clamp(1rem, 4vw, 3rem); }
+[data-testid="stMarkdownContainer"] > :is(p, ul, ol) { max-width: 72ch; }
+[data-testid="stAlert"] p { max-width: none; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.16; }
+h1 { letter-spacing: -0.025em; }
+[data-testid="stMetricValue"], table { font-variant-numeric: tabular-nums; }
+.st-key-lembar_data { background: color-mix(in srgb, currentColor 4%, transparent);
+  border-radius: 8px; padding: 1rem 1.25rem; }
+.st-key-lembar_data table { width: 100%; }
+.st-key-lembar_data td { text-align: right; }
+.st-key-pintasan a { text-decoration: underline; text-underline-offset: 0.2em; }
+.status-bar { font-size: 0.85rem; line-height: 1.5; overflow-wrap: anywhere;
+  color: color-mix(in srgb, currentColor 78%, transparent); font-variant-numeric: tabular-nums; }
+button:focus-visible, a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (max-width: 640px) { [data-testid="stMetricValue"] { font-size: 1.5rem; } }
 </style>
 """
 
@@ -562,129 +533,18 @@ def gaya(seksi_aktif=None):
     pio.templates.default = t
     px.defaults.template = t
     px.defaults.color_discrete_sequence = list(pio.templates[t].layout.colorway)
-    st.markdown(GAYA_CSS, unsafe_allow_html=True)
-    p = pal()
-    bayang = "0.36" if tema_gelap() else "0.09"
-    css_seksi = ""
-    if seksi_aktif in (3, 4, 5):
-        css_seksi = f"""
-[data-testid="stTopNav"] > .rc-overflow-item:nth-child({seksi_aktif}) [data-testid="stTopNavSection"] {{
-  color: {p['tinta']} !important;
-  border-bottom: 2px solid {p['aksen']} !important;
-}}
-[data-testid="stTopNav"] > .rc-overflow-item:nth-child({seksi_aktif}) [data-testid="stTopNavSection"] [data-testid="stMarkdownContainer"] p {{
-  font-weight: 600;
-}}"""
-    st.markdown(f"""<style>
-[data-testid="stPlotlyChart"] {{ background:{p['kartu']}; border:1px solid {p['garis']}; border-radius:10px;
-  padding:0.4rem 0.6rem 0.2rem; }}
-[data-testid="stExpander"] details {{ border-color:{p['garis']}; }}
-[data-testid="stHeader"] {{
-  background: {p['kertas']};
-  border-bottom: 1px solid {p['garis']};
-}}
-[data-testid="stTopNav"] [data-testid="stMarkdownContainer"] p,
-[data-testid="stTopNavPopover"] [data-testid="stMarkdownContainer"] p {{
-  font-family: {FONT_TEKS};
-  font-size: 0.9rem;
-  font-weight: 500;
-}}
-[data-testid="stTopNavLink"],
-[data-testid="stTopNavSection"] {{
-  background: transparent !important;
-  border-radius: 0 !important;
-  border-bottom: 2px solid transparent !important;
-  padding-top: 0.35rem !important;
-  padding-bottom: 0.35rem !important;
-  color: {p['tinta2']} !important;
-  transition: color 150ms ease, border-color 150ms ease;
-}}
-[data-testid="stTopNavLink"]:hover,
-[data-testid="stTopNavSection"]:hover,
-[data-testid="stTopNavSection"][aria-expanded="true"] {{
-  background: transparent !important;
-  color: {p['tinta']} !important;
-  border-bottom-color: color-mix(in srgb, {p['aksen']} 45%, transparent) !important;
-}}
-[data-testid="stTopNavLink"][aria-current="page"] {{
-  background: transparent !important;
-  color: {p['tinta']} !important;
-  border-bottom: 2px solid {p['aksen']} !important;
-}}
-[data-testid="stTopNavLink"][aria-current="page"] [data-testid="stMarkdownContainer"] p {{
-  font-weight: 600;
-}}
-[data-testid="stTopNavPopover"] {{
-  background: {p['kartu']} !important;
-  border: 1px solid {p['garis']} !important;
-  border-radius: 10px !important;
-  padding: 0.35rem !important;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, {bayang}) !important;
-}}
-[data-testid="stTopNavDropdownLink"] {{
-  border-radius: 6px !important;
-  color: {p['tinta2']} !important;
-  border-left: 2px solid transparent !important;
-  transition: background-color 140ms ease, color 140ms ease;
-}}
-[data-testid="stTopNavDropdownLink"]:hover {{
-  background: color-mix(in srgb, {p['aksen']} 10%, transparent) !important;
-  color: {p['tinta']} !important;
-}}
-[data-testid="stTopNavDropdownLink"][aria-current="page"] {{
-  background: color-mix(in srgb, {p['aksen']} 12%, transparent) !important;
-  color: {p['aksen']} !important;
-  border-left: 2px solid {p['aksen']} !important;
-}}
-[data-testid="stTopNavDropdownLink"][aria-current="page"] [data-testid="stMarkdownContainer"] p {{
-  font-weight: 600;
-}}{css_seksi}
-</style>""", unsafe_allow_html=True)
+    st.html(GAYA_CSS)
+    if seksi_aktif in (3, 4, 5, 6):
+        st.html(f"""<style>
+        [data-testid="stTopNav"] > .rc-overflow-item:nth-child({seksi_aktif}) [data-testid="stTopNavSection"] {{
+          border-bottom: 2px solid {pal()['aksen']}; font-weight: 600;
+        }}
+        </style>""")
 
 
 def angka_id(x, d=2):
     """Format angka gaya Indonesia: 1.234,56."""
     return f"{x:,.{d}f}".replace(",", "_").replace(".", ",").replace("_", ".").replace("-", "−")
-
-
-def kepala(kicker, judul, lede, angka, byline=""):
-    """Panel pembuka Beranda: satu-satunya tempat motif seigaiha (opasitas 7%)."""
-    p = pal()
-    baris = "".join(f'<div><span class="ed-n">{v}</span><span class="ed-u">{u}</span></div>' for v, u in angka)
-    lingkar = "".join(f"<circle cx='{cx}' cy='{cy}' r='{r}'/>" for cx, cy in [(14, 14), (0, 7), (28, 7)] for r in (13, 9, 5))
-    svg = (f"<svg xmlns='http://www.w3.org/2000/svg' width='28' height='14'><g fill='none' stroke='{p['aksen']}' "
-           f"stroke-width='1'>{lingkar}</g></svg>")
-    motif = "data:image/svg+xml," + quote(svg)
-    st.html(f"""
-<style>
-.ed {{ position:relative; overflow:hidden; color:{p['tinta']}; background:{p['kartu']}; border:1px solid {p['garis']};
-      border-radius:12px; padding:26px 28px 18px; margin:0 0 0.75rem; }}
-.ed::before {{ content:""; position:absolute; right:0; top:0; width:48%; height:100%; opacity:0.09; pointer-events:none;
-             background-image:url("{motif}"); background-size:28px 14px;
-             -webkit-mask-image:linear-gradient(90deg,transparent,#000 65%); mask-image:linear-gradient(90deg,transparent,#000 65%); }}
-.ed-k {{ position:relative; font-family:{FONT_TEKS}; font-size:0.74rem; font-weight:600; letter-spacing:0.08em; text-transform:uppercase;
-        color:{p['aksen']}; margin:0 0 0.6rem; display:flex; align-items:center; gap:10px; }}
-.ed-k::before {{ content:""; width:22px; height:2px; background:{p['oker']}; }}
-.ed-h {{ position:relative; font-family:'Shippori Mincho', Georgia, serif; font-size:2.2rem; font-weight:700; line-height:1.2;
-        margin:0 0 0.7rem; max-width:30ch; text-wrap:balance; }}
-.ed-l {{ position:relative; font-size:1.02rem; line-height:1.65; color:{p['tinta2']}; margin:0 0 0.5rem; max-width:64ch; }}
-.ed-b {{ font-size:0.8rem; color:{p['redup']}; margin:0 0 1rem; }}
-.ed-s {{ position:relative; display:flex; flex-wrap:wrap; gap:0.4rem 2.2rem; padding:0.7rem 0 0; border-top:1px solid {p['garis']}; }}
-.ed-n {{ font-family:'Shippori Mincho', Georgia, serif; font-size:1.55rem; font-weight:700;
-        font-variant-numeric:lining-nums tabular-nums; margin-right:0.4rem; }}
-.ed-u {{ font-size:0.85rem; color:{p['redup']}; }}
-@media (max-width:640px) {{
-  .ed {{ padding:18px 16px 14px; }} .ed-h {{ font-size:1.6rem; }} .ed::before {{ width:75%; }}
-}}
-</style>
-<div class="ed">
-  <div class="ed-k">{kicker}</div>
-  <div class="ed-h">{judul}</div>
-  <p class="ed-l">{lede}</p>
-  <div class="ed-b">{byline}</div>
-  <div class="ed-s">{baris}</div>
-</div>
-""")
 
 
 def tema(fig, tinggi=420, judul=None):
@@ -693,6 +553,16 @@ def tema(fig, tinggi=420, judul=None):
                       legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0))
     fig.update_annotations(font=dict(size=12))
     return fig
+
+
+def label_sumbu_daerah(fig, nama):
+    """Bungkus nama panjang tanpa memotong nama asli pada tooltip."""
+    nama = list(map(str, nama))
+    baris = [wrap(n, width=18, break_on_hyphens=False) or [""] for n in nama]
+    fig.update_yaxes(tickmode="array", tickvals=nama,
+                     ticktext=["<br>".join(escape(s) for s in teks) for teks in baris],
+                     tickfont_size=13, automargin=True)
+    fig.update_layout(margin_l=10 + 8 * max(len(s) for teks in baris for s in teks))
 
 
 def kartu(kolom, judul, nilai, bantu=None):
@@ -737,43 +607,46 @@ def jalur_db():
     return None
 
 
-def simpan_db(df, log):
+def simpan_db(sumber, cfg, *, df=None, log=None):
+    """Simpan pilihan analisis; tulis ulang tabel hanya saat datanya berubah."""
     p = jalur_db()
     if p is None:
         return False
     try:
-        con = sqlite3.connect(str(p))
-        df.to_sql("dataset_aktif", con, if_exists="replace", index=False)
-        pd.DataFrame(log if log else [{"waktu": "", "aksi": "", "detail": ""}]).to_sql(
-            "log_crud", con, if_exists="replace", index=False)
-        con.commit()
-        con.close()
+        with closing(sqlite3.connect(str(p))) as con, con:
+            if df is not None:
+                df.to_sql("dataset_aktif", con, if_exists="replace", index=False)
+                pd.DataFrame(log, columns=["waktu", "aksi", "detail"]).to_sql(
+                    "log_crud", con, if_exists="replace", index=False)
+            con.execute("CREATE TABLE IF NOT EXISTS setelan_aktif (id INTEGER PRIMARY KEY, sumber TEXT, cfg TEXT)")
+            con.execute("INSERT OR REPLACE INTO setelan_aktif VALUES (1, ?, ?)", (sumber, json.dumps(cfg)))
         return True
-    except Exception:
+    except (sqlite3.Error, pd.errors.DatabaseError, ValueError):
         return False
 
 
 def muat_db():
     p = jalur_db()
     if p is None:
-        return None, []
+        return None, [], None, None
     try:
-        con = sqlite3.connect(str(p))
-        tabel = pd.read_sql("SELECT name FROM sqlite_master WHERE type='table'", con)["name"].tolist()
-        if "dataset_aktif" not in tabel:
-            con.close()
-            return None, []
-        df = pd.read_sql("SELECT * FROM dataset_aktif", con)
-        log = []
-        if "log_crud" in tabel:
-            lg = pd.read_sql("SELECT * FROM log_crud", con)
-            log = [r for r in lg.to_dict("records") if r.get("aksi")]
-        con.close()
-        if df.empty and len(df.columns) == 0:
-            return None, []
-        return df, log
-    except Exception:
-        return None, []
+        with closing(sqlite3.connect(str(p))) as con:
+            tabel = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "dataset_aktif" not in tabel:
+                return None, [], None, None
+            df = pd.read_sql("SELECT * FROM dataset_aktif", con)
+            log = (pd.read_sql("SELECT * FROM log_crud WHERE aksi <> ''", con).to_dict("records")
+                   if "log_crud" in tabel else [])
+            row = con.execute("SELECT sumber, cfg FROM setelan_aktif WHERE id=1").fetchone() if "setelan_aktif" in tabel else None
+            if row:
+                return df, log, row[0], json.loads(row[1])
+            # Versi lama menulis contoh otomatis pada akses pertama. Abaikan hanya salinan persis
+            # yang tidak pernah diedit; jangan hapus tabel lama atau abaikan unggahan pengguna.
+            if not log and list(df.columns) == KOLOM_BAWAAN and df.equals(data_bawaan()):
+                return None, [], None, None
+            return df, log, "Dataset tersimpan (SQLite)", None
+    except (sqlite3.Error, pd.errors.DatabaseError):
+        return None, [], None, None
 
 
 def data_bawaan():
@@ -955,7 +828,7 @@ def _pola_sel_gabung(vals):
 
 
 def _kolom_mirip_id(df, c):
-    """Aturan pendeteksian kolom mirip ID (sama dengan _id_like pada cfg_default)."""
+    """Usulkan pengecualian untuk kolom numerik yang menyerupai ID."""
     n = len(df)
     x = df[c].dropna()
     return n > 20 and x.nunique() == n and bool(np.allclose(x, np.round(x))) and (
@@ -1171,23 +1044,16 @@ def turunkan(df, teks):
     return out
 
 
-def cfg_default(df):
-    num = kolom_numerik(df)
-    cat = kolom_kategori(df)
-    if all(c in df.columns for c in KOLOM_BAWAAN):
+def cfg_default(df, *, contoh_ikp=False):
+    if contoh_ikp:
         cfg = dict(PRESET_IKP)
     else:
-        target = "ikp" if "ikp" in num else (num[-1] if num else None)
-        n = len(df)
-        def _id_like(c):
-            x = df[c].dropna()
-            return n > 20 and x.nunique() == n and bool(np.allclose(x, np.round(x))) and \
-                (x.is_monotonic_increasing or "id" in c.lower())
-        calon = [c for c in num if c != target and not _id_like(c)]
-        cfg = dict(target=target, num_feats=calon[:30], cat_feats=cat[:3], kol_kelompok=None, derived="")
+        calon = [c for c in kolom_numerik(df) if not _kolom_mirip_id(df, c)]
+        cfg = dict(target=None, num_feats=calon[:30], cat_feats=kolom_kategori(df)[:3],
+                   kol_kelompok=None, derived="")
     cfg.update(thr_missing=0.30, auto_log=True, skew_thr=1.0, drop_corr=True, corr_thr=0.95, flag_min=5,
                test_size=0.20, seed=42, n_splits=5, n_repeats=5, mode="lengkap", pakai_mlp=True,
-               pakai_xgb=ADA_XGB, kol_klaster="provinsi" if "provinsi" in df.columns else None,
+               pakai_xgb=ADA_XGB, kol_klaster="provinsi" if contoh_ikp else None,
                struktur="antardaerah", kol_waktu=None)
     return cfg
 
@@ -1831,7 +1697,7 @@ def gabung_hasil(per_metode, ctx, n_lipat):
 
     try:
         pi = permutation_importance(pipes[nama_terbaik], X_te, y_te, scoring="neg_root_mean_squared_error",
-                                    n_repeats=20, random_state=42, n_jobs=1)
+                                    n_repeats=30, random_state=42, n_jobs=1)
         penting = pd.DataFrame({"fitur": X_te.columns, "kepentingan": pi.importances_mean,
                                 "sd": pi.importances_std}).sort_values("kepentingan", ascending=False)
     except Exception:
@@ -1921,9 +1787,9 @@ def uji_asumsi(Xs, y, nama):
     n_perm = 2000
     dw_perm = np.array([_dw(rng_dw.permutation(e)) for _ in range(n_perm)])
     pdw = float((np.sum(dw_perm <= dw) + 1) / (n_perm + 1))
-    ket = "Indikasi autokorelasi antardaerah" if pdw < 0.05 else "Tidak ada autokorelasi"
+    ket = "Indikasi autokorelasi" if pdw < 0.05 else "Tidak ada indikasi autokorelasi"
     baris.append(("Autokorelasi (Durbin-Watson)", dw, pdw, ket,
-                  "Data cross-section: DW membaca kemiripan residual antardaerah yang berdekatan dalam urutan data."))
+                  "DW membandingkan residual pada baris yang berurutan. Tafsirnya bergantung pada urutan observasi."))
     # Linearitas (RESET)
     ek = np.column_stack([Xs, yhat ** 2, yhat ** 3])
     ou = ols_manual(ek, y)
@@ -3069,14 +2935,23 @@ def tampil_flash():
         getattr(st, f[0])(f[1])
 
 
-def commit(df_baru, aksi, detail):
+def commit(df_baru, aksi, detail, *, sumber=None, cfg=None):
     df_baru = df_baru.reset_index(drop=True)
     st.session_state.df = df_baru
     st.session_state.log.append({"waktu": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "aksi": aksi,
                                  "detail": detail})
-    ok = simpan_db(df_baru, st.session_state.log)
+    ss = st.session_state
+    if sumber is not None:
+        ss.sumber = sumber
+    if cfg is None and tuple(df_baru.columns) != ss.skema:
+        cfg = cfg_default(df_baru)
+    if cfg is not None:
+        ss.cfg_baru = cfg
+    ok = simpan_db(ss.sumber, cfg if cfg is not None else ss.cfg, df=df_baru, log=ss.log)
     st.session_state.versi_editor = st.session_state.get("versi_editor", 0) + 1
     flash("success", f"{aksi}: {detail}" + ("" if ok else " (peringatan: gagal menyimpan ke SQLite)"))
+    if sumber is not None:
+        st.switch_page(ss._pages["data" if df_baru.empty else "beranda"])
     st.rerun()
 
 
@@ -3097,674 +2972,75 @@ def butuh_hasil(ctx):
         st.warning("Belum ada hasil pengujian metode. Jalankan dulu di halaman Uji Seluruh Metode.")
         return None
     if st.session_state.get("hasil_sig") != tanda_tangan(st.session_state.df, st.session_state.cfg):
-        st.warning("Data atau konfigurasi berubah sejak pengujian terakhir. Hasil di bawah bisa kedaluwarsa; "
-                   "jalankan ulang di halaman Uji Seluruh Metode.")
+        st.warning("Data atau konfigurasi sudah berubah. Uji kembali metode sebelum memakai hasilnya.")
+        return None
     return h
 
 
-# Halaman: beranda (landing page washi dan aitetsu)
-_ASET_CACHE = {}
-
-
-def _muat_aset_b64(nama):
-    """Membaca berkas SVG dari folder aset/ dan mengembalikan data URI base64."""
-    if nama not in _ASET_CACHE:
-        jalur = Path(__file__).resolve().parent / "aset" / nama
-        data = jalur.read_bytes()
-        _ASET_CACHE[nama] = "data:image/svg+xml;base64," + base64.b64encode(data).decode("ascii")
-    return _ASET_CACHE[nama]
-
-
+# Halaman: ringkasan dataset aktif
 def halaman_beranda():
-    st.html("<style>.stMainBlockContainer { max-width: 1080px; }</style>")
+    st.html("<style>.stMainBlockContainer { max-width: 1160px; }</style>")
     df, cfg = st.session_state.df, st.session_state.cfg
-    sig_kini = tanda_tangan(df, cfg)
-    h = st.session_state.get("hasil") if st.session_state.get("hasil_sig") == sig_kini else None
-    p = pal()
-    gelap = tema_gelap()
-    suf = "gelap" if gelap else "terang"
-    pages = st.session_state.get("_pages", {})
+    pages = st.session_state._pages
+    st.title("Dashboard analisis regresi")
+    tampil_flash()
+    if not len(df.columns):
+        st.markdown("Mulai dengan tabel CSV atau Excel. Pilih angka yang ingin diprediksi, "
+                    "misalnya harga rumah, penjualan, atau waktu pengiriman.")
+        if st.button("Unggah CSV atau Excel", icon=":material/upload_file:", type="primary"):
+            st.switch_page(pages["sumber"])
+        st.caption("Belum punya file? Contoh berikut bisa dibuka tanpa mengganti data kerja.")
+        st.page_link(pages["ikp"], label="Lihat contoh analisis IKP 2025")
+        return
 
     target = cfg.get("target")
-    ikp = target == "ikp" and "provinsi" in df.columns
-    n_pred = len(cfg.get("num_feats", [])) + len(cfg.get("cat_feats", []))
-    n_metode = len(daftar_model(cfg, 1))
-    sumber = st.session_state.get("sumber", "Dataset aktif")
+    st.caption(f"Dataset aktif: {st.session_state.sumber}")
+    with st.container(horizontal=True, key="pintasan"):
+        st.page_link(pages["sumber"], label="Ganti dataset", icon=":material/upload_file:")
+        st.page_link(pages["konfigurasi"], label="Atur target dan prediktor")
+    utama, samping = st.columns([1.95, 1], gap="large")
+    with utama:
+        if target in df.columns:
+            y = pd.to_numeric(df[target], errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
+            st.subheader(f"Sebaran {target}")
+            if y.empty:
+                st.info("Kolom target belum berisi angka. Isi datanya atau pilih target lain di Konfigurasi.")
+            else:
+                fig = go.Figure(go.Histogram(x=y, marker_color=pal()["aksen"]))
+                tema(fig, 270)
+                fig.update_layout(xaxis_title=target, yaxis_title="Jumlah baris", bargap=0.08)
+                grafik(fig, alt=f"Sebaran nilai {target} pada dataset aktif.")
+                st.caption(f"{angka_id(len(y), 0)} nilai terisi. Median {angka_id(y.median())}.")
+        else:
+            st.subheader("Cuplikan data")
+            tampil(df.head(10), hide_index=True, alt="Sepuluh baris pertama dataset aktif.")
+            st.caption("Data bisa dieksplorasi tanpa target. Untuk melatih model, pilih satu kolom angka di Konfigurasi.")
 
-    uri_hero = _muat_aset_b64(f"hero_pemandangan_{suf}.svg")
-    uri_kumo = _muat_aset_b64(f"awan_kumo_{suf}.svg")
-    uri_seigaiha = _muat_aset_b64(f"motif_seigaiha_{suf}.svg")
-    uri_asanoha = _muat_aset_b64(f"motif_asanoha_{suf}.svg")
-    uri_enso = _muat_aset_b64(f"enso_lingkar_{suf}.svg")
-    scrim_mob = (
-        "linear-gradient(180deg, rgba(12,17,22,0.90) 0%, rgba(12,17,22,0.82) 64%, rgba(12,17,22,0.18) 100%)"
-        if gelap
-        else "linear-gradient(180deg, rgba(250,248,242,0.92) 0%, rgba(250,248,242,0.84) 64%, rgba(250,248,242,0.15) 100%)"
-    )
+        h = st.session_state.get("hasil")
+        if h and st.session_state.get("hasil_sig") == tanda_tangan(df, cfg):
+            hasil = h["ringkas"].set_index("Model")
+            b = hasil.loc[h["terbaik"]]
+            st.markdown(f"Dari {len(hasil)} metode yang sudah diuji, aturan satu galat baku memilih "
+                        f"{h['terbaik']}. RMSE uji {angka_id(b['RMSE Uji'])}, MAE {angka_id(b['MAE Uji'])}, "
+                        f"dan R² {angka_id(b['R2 Uji'], 3)}.")
 
-    # HERO
-    st.html(f"""
-<style>
-.stMain [data-testid="stPageLink-NavLink"] {{
-  border: 1px solid {p['garis']};
-  border-radius: 8px;
-  background: {p['kartu']};
-  padding: 0.45rem 0.78rem;
-  margin-bottom: 0.2rem;
-  transition: border-color 150ms ease, background-color 150ms ease;
-}}
-.stMain [data-testid="stPageLink-NavLink"]:hover {{
-  border-color: {p['aksen']};
-}}
-.lp-hero {{
-  position: relative;
-  overflow: hidden;
-  border-radius: 14px;
-  border: 1px solid {p['garis']};
-  background: {p['kartu']};
-  min-height: 310px;
-  margin: 0 0 0.85rem;
-  color: {p['tinta']};
-}}
-.lp-hero-bg {{
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: right center;
-  display: block;
-  pointer-events: none;
-}}
-.lp-hero-kumo {{
-  position: absolute;
-  top: 6%;
-  left: -6%;
-  width: 112%;
-  height: auto;
-  pointer-events: none;
-  opacity: 0.92;
-  animation: lp-kumo-drift 28s ease-in-out infinite alternate;
-  will-change: transform;
-}}
-.lp-hero-wave {{
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 28px;
-  pointer-events: none;
-  overflow: hidden;
-}}
-.lp-hero-wave-strip {{
-  width: 200%;
-  height: 28px;
-  background-image: url("{uri_seigaiha}");
-  background-repeat: repeat-x;
-  background-size: 56px 28px;
-  animation: lp-wave-drift 36s linear infinite;
-  will-change: transform;
-}}
-.lp-hero-body {{
-  position: relative;
-  z-index: 2;
-  padding: 36px 48% 46px 36px;
-  max-width: none;
-  animation: lp-fade-in 520ms ease-out both;
-}}
-.lp-kicker {{
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-family: {FONT_TEKS};
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: {p['aksen']};
-  margin: 0 0 0.65rem;
-}}
-.lp-kicker::before {{
-  content: "";
-  width: 24px;
-  height: 2px;
-  background: {p['oker']};
-}}
-.lp-hero-title {{
-  font-family: {FONT_JUDUL};
-  font-size: 2.35rem;
-  font-weight: 700;
-  line-height: 1.15;
-  margin: 0 0 0.75rem;
-  color: {p['tinta']};
-  max-width: 15ch;
-  text-wrap: balance;
-}}
-.lp-hero-tag {{
-  font-family: {FONT_TEKS};
-  font-size: 1.03rem;
-  line-height: 1.65;
-  color: {p['tinta2']};
-  margin: 0 0 0.65rem;
-  max-width: 44ch;
-}}
-.lp-hero-note {{
-  font-family: {FONT_TEKS};
-  font-size: 0.84rem;
-  color: {p['redup']};
-  margin: 0;
-}}
-@keyframes lp-kumo-drift {{
-  from {{ transform: translateX(0); }}
-  to {{ transform: translateX(3.5%); }}
-}}
-@keyframes lp-wave-drift {{
-  from {{ transform: translateX(0); }}
-  to {{ transform: translateX(-56px); }}
-}}
-@keyframes lp-fade-in {{
-  from {{ opacity: 0; transform: translateY(6px); }}
-  to {{ opacity: 1; transform: translateY(0); }}
-}}
-@media (max-width: 900px) {{
-  .lp-hero-body {{
-    padding: 30px 34% 42px 28px;
-  }}
-}}
-@media (max-width: 640px) {{
-  .lp-hero {{ min-height: 300px; }}
-  .lp-hero-bg {{ object-position: 78% bottom; }}
-  .lp-hero-body {{
-    padding: 24px 20px 76px;
-    background: {scrim_mob};
-  }}
-  .lp-hero-title {{ font-size: 1.72rem; max-width: none; }}
-  .lp-hero-tag {{ font-size: 0.94rem; max-width: none; }}
-  .lp-hero-note {{ color: {p['tinta2']}; }}
-}}
-@media (prefers-reduced-motion: reduce) {{
-  .lp-hero-kumo, .lp-hero-wave-strip, .lp-hero-body {{
-    animation: none !important;
-    transform: none !important;
-  }}
-}}
-</style>
-<section class="lp-hero" aria-label="Pengantar Dashboard Analisis Regresi">
-  <img class="lp-hero-bg" src="{uri_hero}" alt="" width="1200" height="420"/>
-  <img class="lp-hero-kumo" src="{uri_kumo}" alt="" width="1200" height="180"/>
-  <div class="lp-hero-body">
-    <div class="lp-kicker">Data Mining B · Kelompok 2</div>
-    <div class="lp-hero-title">Dashboard Analisis Regresi</div>
-    <p class="lp-hero-tag">Unggah data, uji asumsi klasik, bandingkan 13 metode regresi, lalu baca kesimpulannya dalam satu alur kerja.</p>
-    <p class="lp-hero-note">Dashboard ini untuk regresi: target berupa angka kontinu.</p>
-  </div>
-  <div class="lp-hero-wave" aria-hidden="true"><div class="lp-hero-wave-strip"></div></div>
-</section>
-""")
+    with samping, st.container(key="lembar_data", gap="xsmall"):
+        st.subheader("Ringkasan tabel")
+        st.table({"Baris": angka_id(len(df), 0), "Kolom": str(df.shape[1]),
+                  "Target": str(target) if target is not None else "Belum dipilih",
+                  "Prediktor dipilih": str(len(cfg["num_feats"]) + len(cfg["cat_feats"])),
+                  "Metode tersedia": str(len(daftar_model(cfg, 1)))},
+                 border="horizontal", alt="Ukuran dataset dan konfigurasi regresi.")
+        st.page_link(pages["data"], label="Kelola data", icon=":material/table_view:")
 
-    cta1, cta2, _ = st.columns([1.15, 1.15, 2.2])
-    with cta1:
-        if "data" in pages:
-            st.page_link(pages["data"], label="Mulai dengan data", width="stretch")
-    with cta2:
-        if "ikp" in pages:
-            st.page_link(pages["ikp"], label="Lihat analisis IKP", width="stretch")
-
-    # Ringkasan dataset aktif (pakai ulang logika kepala(), netral untuk data apa pun)
-    y = pd.to_numeric(df[target], errors="coerce") if target in df.columns else None
-    erat = None
-    if y is not None:
-        kand = [c for c in kolom_numerik(df) if c != target]
-        if kand:
-            r = df[kand].apply(pd.to_numeric, errors="coerce").corrwith(y).dropna()
-            if len(r):
-                c_erat = r.abs().idxmax()
-                erat = (c_erat, float(r[c_erat]))
-
-    def nama_var(c):
-        return re.sub(r"\s*\(.*\)$", "", KAMUS_VARIABEL.get(c, c)) if ikp else c
-
-    nt = "IKP" if ikp else (str(target) if target else "target")
-    if h is not None and h["terbaik"] in h["ringkas"]["Model"].values:
-        b_ = h["ringkas"].set_index("Model").loc[h["terbaik"]]
-        judul = f"{h['terbaik']} menebak {nt} dengan selisih rata-rata {angka_id(b_['MAE Uji'])}"
-        lede = (
-            f"Dari {n_metode} metode regresi, {h['terbaik']} dipilih dengan aturan satu galat baku. "
-            f"Di data uji, RMSE {angka_id(b_['RMSE Uji'])} dan R² {angka_id(b_['R2 Uji'])}."
-        )
-    elif erat:
-        arah = "makin rendah" if erat[1] < 0 else "makin tinggi"
-        judul = f"Makin tinggi {nama_var(erat[0]).lower() if ikp else erat[0]}, {arah} {nt}"
-        lede = (
-            f"Korelasi keduanya {angka_id(erat[1])} pada {len(df)} baris. Model terbaik muncul setelah "
-            f"pengujian {n_metode} metode di halaman Uji Seluruh Metode."
-        )
-    else:
-        judul, lede = f"Analisis regresi {nt}", f"{len(df)} baris, {n_metode} metode regresi."
-
-    angka = [
-        (f"{len(df):,}", "baris"),
-        (f"{df.shape[1]}", "kolom"),
-        (f"{n_pred}", "prediktor"),
-        (f"{n_metode}", "metode"),
-        (f"{target if target else '-'}", "target"),
-    ]
-    if h is not None:
-        angka.append((str(h["terbaik"]), "model terbaik"))
-    kepala(
-        f"Dataset aktif · target {target if target else '-'}",
-        judul,
-        lede,
-        angka,
-        f"Sumber: {sumber}" + (". Studi kasus bawaan: Indeks Ketahanan Pangan 2025." if ikp else "."),
-    )
-
-    # Apa isi dashboard ini (tiga gulungan kertas / bingkai shoji + tautan st.page_link)
-    st.html(f"""
-<style>
-.lp-sec-head {{
-  margin: 1.45rem 0 0.7rem;
-  padding-bottom: 0.4rem;
-  border-bottom: 1px solid {p['garis']};
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.35rem 1rem;
-}}
-.lp-sec-title {{
-  font-family: {FONT_JUDUL};
-  font-size: 1.45rem;
-  font-weight: 700;
-  color: {p['tinta']};
-  margin: 0;
-  text-wrap: balance;
-}}
-.lp-sec-sub {{
-  font-family: {FONT_TEKS};
-  font-size: 0.85rem;
-  color: {p['redup']};
-  margin: 0;
-}}
-.lp-scroll-card {{
-  position: relative;
-  background: {p['kartu']};
-  border: 1px solid {p['garis']};
-  border-top: 3px solid {p['aksen']};
-  border-radius: 6px;
-  padding: 18px 18px 16px;
-  margin-bottom: 0.55rem;
-}}
-@media (min-width: 781px) {{
-  .lp-scroll-card {{ min-height: 240px; }}
-}}
-.lp-scroll-card::after {{
-  content: "";
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 0;
-  height: 2px;
-  background: {p['oker']};
-  opacity: 0.45;
-}}
-.lp-scroll-k {{
-  font-family: {FONT_TEKS};
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: {p['aksen']};
-  margin: 0 0 0.3rem;
-}}
-.lp-scroll-h {{
-  font-family: {FONT_JUDUL};
-  font-size: 1.18rem;
-  font-weight: 700;
-  color: {p['tinta']};
-  margin: 0 0 0.5rem;
-}}
-.lp-scroll-p {{
-  font-family: {FONT_TEKS};
-  font-size: 0.9rem;
-  line-height: 1.6;
-  color: {p['tinta2']};
-  margin: 0;
-}}
-</style>
-<div class="lp-sec-head">
-  <h2 class="lp-sec-title">Apa isi dashboard ini</h2>
-  <p class="lp-sec-sub">Tiga kelompok halaman mengikuti urutan kerja analisis.</p>
-</div>
-""")
-
-    kartu_isi = [
-        (
-            "Kelompok 1",
-            "Data dan persiapan",
-            "Unggah berkas CSV atau Excel dengan format angka Indonesia maupun internasional, kelola baris dan kolom di SQLite, lalu tentukan target serta struktur data. Periksa sebaran variabel, korelasi, pencilan, dan hasil praproses sebelum membangun model.",
-            [("data", "Data & CRUD"), ("konfigurasi", "Konfigurasi"), ("eda", "EDA"), ("praproses", "Praproses")],
-        ),
-        (
-            "Kelompok 2",
-            "Pemodelan dan validasi",
-            "Jalankan regresi berganda klasik lengkap dengan uji F, uji t robust, lima uji asumsi, dan penanganan pelanggaran secara langsung. Bandingkan 13 metode dengan aturan 1 SE, bootstrap berpasangan, validasi per kelompok, hitung manual NumPy, serta visualisasi galat.",
-            [("klasik", "Regresi Klasik"), ("uji", "Uji Seluruh Metode"), ("manual", "Hitung Manual"), ("visual", "Visualisasi")],
-        ),
-        (
-            "Kelompok 3",
-            "Hasil",
-            "Hitung prediksi untuk satu data baru, coba simulasi what-if, atau unggah banyak baris sekaligus memakai model terbaik. Baca ringkasan kesimpulan otomatis, salin berkas Markdown, dan unduh pipeline model dalam format .joblib.",
-            [("prediksi", "Prediksi"), ("kesimpulan", "Kesimpulan")],
-        ),
-    ]
-    kol_isi = st.columns(3, gap="medium")
-    for idx_k, (tag_k, jud_k, desk_k, tautan_k) in enumerate(kartu_isi):
-        with kol_isi[idx_k]:
-            st.html(
-                f'<div class="lp-scroll-card">'
-                f'<div class="lp-scroll-k">{tag_k}</div>'
-                f'<div class="lp-scroll-h">{jud_k}</div>'
-                f'<p class="lp-scroll-p">{desk_k}</p>'
-                f'</div>'
-            )
-            for kunci_pg, label_pg in tautan_k:
-                if kunci_pg in pages:
-                    st.page_link(pages[kunci_pg], label=label_pg, width="stretch")
-
-    # Alur analisis (batu loncatan dengan angka kanji 一 sampai 六)
-    langkah = [
-        ("一", "Unggah data", "Terima CSV atau Excel, rapikan angka Indonesia, isi sel gabung, dan cek laporan baca."),
-        ("二", "Konfigurasi", "Tentukan target kontinu, prediktor, struktur antardaerah atau runtut waktu, dan CV."),
-        ("三", "Eksplorasi", "Cek ringkasan statistik, sebaran, pencilan, VIF awal, dan praproses dari data latih."),
-        ("四", "Regresi klasik", "Hitung OLS, uji F, uji t robust, lima uji asumsi, lalu coba penanganan langsung."),
-        ("五", "Uji metode", "Bandingkan 13 model dengan validasi silang berulang, bootstrap, dan validasi kelompok."),
-        ("六", "Kesimpulan", "Prediksi data baru, unduh model .joblib, dan baca jawaban otomatis di halaman akhir."),
-    ]
-    batu_html = "".join(
-        f'<div class="lp-stone">'
-        f'<div class="lp-kanji" aria-hidden="true">{kj}</div>'
-        f'<div class="lp-stone-t">{jud}</div>'
-        f'<p class="lp-stone-d">{ket}</p>'
-        f'</div>'
-        for kj, jud, ket in langkah
-    )
-    st.html(f"""
-<style>
-.lp-path-wrap {{
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin: 0.35rem 0 0.5rem;
-}}
-.lp-stone {{
-  position: relative;
-  background: {p['kartu']};
-  border: 1px solid {p['garis']};
-  border-radius: 12px;
-  padding: 16px 16px 14px;
-  min-width: 0;
-}}
-.lp-stone::before {{
-  content: "";
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  width: 18px;
-  height: 2px;
-  background: {p['oker']};
-  opacity: 0.65;
-}}
-.lp-kanji {{
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 1.5px solid {p['aksen']};
-  color: {p['aksen']};
-  font-family: {FONT_JUDUL};
-  font-size: 1.05rem;
-  font-weight: 700;
-  margin-bottom: 0.55rem;
-}}
-.lp-stone-t {{
-  font-family: {FONT_JUDUL};
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: {p['tinta']};
-  margin: 0 0 0.3rem;
-}}
-.lp-stone-d {{
-  font-family: {FONT_TEKS};
-  font-size: 0.86rem;
-  line-height: 1.55;
-  color: {p['tinta2']};
-  margin: 0;
-}}
-@media (max-width: 820px) {{
-  .lp-path-wrap {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-}}
-@media (max-width: 540px) {{
-  .lp-path-wrap {{ grid-template-columns: 1fr; }}
-}}
-</style>
-<div class="lp-sec-head">
-  <h2 class="lp-sec-title">Alur analisis</h2>
-  <p class="lp-sec-sub">Enam tahap berurutan dari data mentah sampai laporan.</p>
-</div>
-<div class="lp-path-wrap">{batu_html}</div>
-""")
-
-    # Tiga keluarga metode (tiga panel fusuma dengan aksen motif asanoha halus)
-    wk = warna_keluarga()
-    keluarga = [
-        (
-            "Klasik",
-            "3 metode",
-            wk["Klasik"],
-            "Regresi Berganda (OLS), Polinomial Derajat 2, Stepwise.",
-            "Menjadi titik awal yang mudah ditafsirkan koefisiennya serta dasar uji asumsi klasik.",
-        ),
-        (
-            "Regularisasi",
-            "3 metode",
-            wk["Regularisasi"],
-            "Ridge, Lasso, Elastic Net.",
-            "Menahan varians dan menstabilkan koefisien ketika prediktor saling berkorelasi.",
-        ),
-        (
-            "Machine Learning",
-            "7 metode",
-            wk["Machine Learning"],
-            "SVR, KNN, Decision Tree, Random Forest, Gradient Boosting, XGBoost, MLP.",
-            "Menangkap pola non-linier dan interaksi tanpa asumsi ketat bentuk hubungan.",
-        ),
-    ]
-    fusuma_html = "".join(
-        f'<div class="lp-fusuma" style="border-top-color:{wrn};">'
-        f'<div class="lp-fusuma-top"><span class="lp-fusuma-h">{nm}</span><span class="lp-fusuma-c">{jml}</span></div>'
-        f'<p class="lp-fusuma-list">{daf}</p>'
-        f'<p class="lp-fusuma-desc">{ket}</p>'
-        f'</div>'
-        for nm, jml, wrn, daf, ket in keluarga
-    )
-    st.html(f"""
-<style>
-.lp-fusuma-grid {{
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin: 0.35rem 0 0.5rem;
-}}
-.lp-fusuma {{
-  position: relative;
-  overflow: hidden;
-  background: {p['kartu']};
-  border: 1px solid {p['garis']};
-  border-top: 3.5px solid {p['aksen']};
-  border-radius: 8px;
-  padding: 18px 18px 16px;
-  min-width: 0;
-}}
-.lp-fusuma::before {{
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 96px;
-  height: 96px;
-  background-image: url("{uri_asanoha}");
-  background-size: 48px 48px;
-  pointer-events: none;
-  -webkit-mask-image: radial-gradient(circle at 100% 100%, #000 20%, transparent 75%);
-  mask-image: radial-gradient(circle at 100% 100%, #000 20%, transparent 75%);
-}}
-.lp-fusuma-top {{
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.5rem;
-  margin-bottom: 0.55rem;
-}}
-.lp-fusuma-h {{
-  font-family: {FONT_JUDUL};
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: {p['tinta']};
-}}
-.lp-fusuma-c {{
-  font-family: {FONT_TEKS};
-  font-size: 0.78rem;
-  color: {p['redup']};
-  font-variant-numeric: tabular-nums;
-}}
-.lp-fusuma-list {{
-  position: relative;
-  font-family: {FONT_TEKS};
-  font-size: 0.9rem;
-  font-weight: 500;
-  line-height: 1.55;
-  color: {p['tinta']};
-  margin: 0 0 0.45rem;
-}}
-.lp-fusuma-desc {{
-  position: relative;
-  font-family: {FONT_TEKS};
-  font-size: 0.85rem;
-  line-height: 1.55;
-  color: {p['tinta2']};
-  margin: 0;
-}}
-@media (max-width: 780px) {{
-  .lp-fusuma-grid {{ grid-template-columns: 1fr; }}
-}}
-</style>
-<div class="lp-sec-head">
-  <h2 class="lp-sec-title">Tiga pendekatan pemodelan</h2>
-  <p class="lp-sec-sub">Seluruh kandidat diuji pada lipatan validasi silang yang sama.</p>
-</div>
-<div class="lp-fusuma-grid">{fusuma_html}</div>
-""")
-
-    # Studi kasus bawaan IKP 2025 (hanya tampil bila dataset bawaan IKP aktif)
-    if ikp:
-        st.html(
-            '<div class="lp-sec-head">'
-            '<h2 class="lp-sec-title">Studi kasus bawaan: IKP 2025</h2>'
-            '<p class="lp-sec-sub">Indeks Ketahanan Pangan untuk 514 kabupaten/kota di Indonesia.</p>'
-            '</div>'
-        )
-        kiri, kanan = st.columns([3, 2], gap="large")
-        with kiri:
-            kat = "wilayah" if "wilayah" in df.columns else next(iter(kolom_kategori(df, 12)), None)
-            if y is not None and kat:
-                rata = y.groupby(df[kat]).mean().dropna().sort_values()
-                if len(rata) > 1:
-                    warna = [p["bata"] if i == 0 else p["netral"] for i in range(len(rata))]
-                    fig = go.Figure(go.Bar(
-                        x=rata.values,
-                        y=rata.index.astype(str),
-                        orientation="h",
-                        marker_color=warna,
-                        text=[angka_id(v, 1) for v in rata.values],
-                        textposition="outside",
-                        cliponaxis=False,
-                        hovertemplate="%{y}: %{x:.2f}<extra></extra>",
-                    ))
-                    fig.update_xaxes(
-                        showticklabels=False, ticks="", showline=False, showgrid=False,
-                        range=[0, float(rata.max()) * 1.22],
-                    )
-                    fig.update_yaxes(showgrid=False)
-                    grafik(tema(fig, 320, f"Rata-rata {nt} per {kat}"))
-                    st.caption(
-                        f"Ditandai: {rata.index[0]}, kelompok dengan rata-rata terendah ({angka_id(rata.iloc[0], 1)})."
-                    )
-        with kanan:
-            st.markdown("#### Rumusan masalah")
-            st.markdown(
-                "1. Variabel apa yang paling berpengaruh terhadap IKP kabupaten/kota?\n"
-                "2. Metode mana yang lebih akurat memprediksi IKP: regresi berganda atau SVR?\n"
-                "3. Seberapa besar selisih performanya dan apa penyebabnya (non-linearitas, *outlier*, multikolinearitas)?"
-            )
-            st.caption(
-                "IKP adalah indeks komposit dari 12 indikator tertimbang yang sebagian berkerabat dengan "
-                "prediktor, sehingga peringkat pengaruh variabel tidak dapat dibaca sebagai hubungan sebab-akibat."
-            )
-        with st.expander("Kamus variabel dataset IKP"):
-            kam = pd.DataFrame({
-                "Variabel": [c for c in df.columns if c in KAMUS_VARIABEL],
-                "Keterangan": [KAMUS_VARIABEL[c] for c in df.columns if c in KAMUS_VARIABEL],
-            })
-            tampil(kam, hide_index=True)
-
-    # PENUTUP
-    st.html(f"""
-<style>
-.lp-footer {{
-  margin-top: 1.65rem;
-  padding: 18px 20px;
-  border-top: 1px solid {p['garis']};
-  border-bottom: 1px solid {p['garis']};
-  background: {p['kartu']};
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}}
-.lp-footer-enso {{
-  flex: 0 0 auto;
-  display: block;
-}}
-.lp-footer-text {{
-  min-width: 0;
-  flex: 1 1 240px;
-}}
-.lp-footer-h {{
-  font-family: {FONT_JUDUL};
-  font-size: 1rem;
-  font-weight: 700;
-  color: {p['tinta']};
-  margin: 0 0 0.2rem;
-}}
-.lp-footer-m {{
-  font-family: {FONT_TEKS};
-  font-size: 0.85rem;
-  line-height: 1.55;
-  color: {p['redup']};
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}}
-</style>
-<footer class="lp-footer">
-  <img class="lp-footer-enso" src="{uri_enso}" alt="" width="44" height="44"/>
-  <div class="lp-footer-text">
-    <div class="lp-footer-h">Kelompok 2 · Data Mining B · Institut Teknologi Kalimantan (ITK)</div>
-    <p class="lp-footer-m">Ahmad Fauzan (16241002) · Alesandria Azzahra (16241004) · Naufal Rahman (16241040)</p>
-  </div>
-</footer>
-""")
+    with st.container(horizontal=True):
+        st.page_link(pages["eda"], label="Eksplorasi data")
+        if target is not None:
+            st.page_link(pages["uji"], label="Bandingkan metode regresi")
+    with st.expander("Tentang tugas besar"):
+        st.markdown("Kelompok 2, Data Mining B, Institut Teknologi Kalimantan. "
+                    "Ahmad Fauzan (16241002), Alesandria Azzahra (16241004), dan Naufal Rahman (16241040).")
+        st.page_link(pages["ikp"], label="Lihat studi kasus tugas besar: IKP 2025")
 
 
 # Halaman: data dan CRUD
@@ -3817,35 +3093,33 @@ def unduh_df(df, nama_dasar):
 
 
 def halaman_data():
-    st.title("Data & CRUD")
+    st.title("Kelola data")
     tampil_flash()
     df = st.session_state.df
-    st.caption(f"Dataset aktif: {st.session_state.get('sumber', 'Dataset IKP bawaan')}. "
-               f"{len(df):,} baris × {df.shape[1]} kolom. Setiap perubahan otomatis disimpan permanen ke SQLite.")
-    t_baca, t_tambah, t_ubah, t_hapus, t_editor, t_kolom, t_sumber, t_log = st.tabs(
-        ["Lihat", "Tambah", "Ubah", "Hapus", "Editor Tabel", "Kolom", "Sumber Data", "Log"])
+    st.caption("Perubahan tabel disimpan ke SQLite. Untuk memakai file lain, buka menu Sumber data.")
+    t_baca, t_tambah, t_ubah, t_hapus, t_editor, t_kolom, t_log = st.tabs(
+        ["Lihat", "Tambah", "Ubah", "Hapus", "Editor tabel", "Kolom", "Riwayat"])
 
     # Read
     with t_baca:
-        c1, c2 = st.columns([2, 3])
-        cari = c1.text_input("Cari teks pada semua kolom", key="cari_teks")
-        tampil_kol = c2.multiselect("Kolom ditampilkan", list(df.columns), default=list(df.columns),
-                                    placeholder="Pilih kolom", key="kol_tampil")
-        tamp = df.copy()
+        cari = st.text_input("Cari teks pada semua kolom", key="cari_teks")
+        tamp = df
         if cari:
             m = tamp.astype(str).apply(lambda s: s.str.contains(cari, case=False, na=False)).any(axis=1)
             tamp = tamp[m]
-        num = kolom_numerik(df)
-        if num:
-            f1, f2 = st.columns([1, 3])
-            kf = f1.selectbox("Filter rentang untuk kolom", ["(tanpa filter)"] + num, key="filter_kol")
-            if kf != "(tanpa filter)" and df[kf].notna().any():
-                lo, hi = float(df[kf].min()), float(df[kf].max())
-                if lo < hi:
-                    rng = f2.slider("Rentang nilai", lo, hi, (lo, hi), key="filter_rng")
-                    tamp = tamp[tamp[kf].between(rng[0], rng[1])]
-        st.write(f"Menampilkan {len(tamp):,} dari {len(df):,} baris.")
-        tampil(tamp[tampil_kol] if tampil_kol else tamp, height=420)
+        with st.expander("Filter dan kolom tabel"):
+            tampil_kol = st.multiselect("Kolom ditampilkan", list(df.columns), default=list(df.columns),
+                                        placeholder="Pilih kolom", key="kol_tampil")
+            num = kolom_numerik(df)
+            if num:
+                kf = st.selectbox("Filter rentang untuk kolom", ["(tanpa filter)"] + num, key="filter_kol")
+                if kf != "(tanpa filter)" and df[kf].notna().any():
+                    lo, hi = float(df[kf].min()), float(df[kf].max())
+                    if lo < hi:
+                        rng = st.slider("Rentang nilai", lo, hi, (lo, hi), key="filter_rng")
+                        tamp = tamp[tamp[kf].between(rng[0], rng[1])]
+        st.caption(f"{angka_id(len(tamp), 0)} dari {angka_id(len(df), 0)} baris")
+        tampil(tamp[tampil_kol] if tampil_kol else tamp, height=420, alt="Isi dataset aktif setelah filter.")
         unduh_df(df, "dataset_aktif")
 
     # Create
@@ -3971,7 +3245,7 @@ def halaman_data():
             nama = st.text_input("Nama kolom baru", key="kol_baru")
             cara = st.radio("Cara pengisian", ["Konstanta angka", "Konstanta teks", "Ekspresi dari kolom lain"],
                             key="kol_cara")
-            isi = st.text_input("Nilai / ekspresi (mis. produksi_padi / penduduk)", key="kol_isi")
+            isi = st.text_input("Nilai atau ekspresi (misalnya jumlah * harga)", key="kol_isi")
             if st.button("Tambah kolom", key="btn_kol_add"):
                 nm = re.sub(r"\s+", "_", nama.strip())
                 if not nm or nm in df.columns:
@@ -4015,23 +3289,30 @@ def halaman_data():
             tampil(pd.DataFrame({"Kolom": df.columns, "Tipe": [str(t) for t in df.dtypes],
                                  "Kosong": df.isna().sum().values}), hide_index=True, height=300)
 
-    # Sumber data
-    with t_sumber:
-        st.markdown("Ganti dataset yang dianalisis. Dashboard ini untuk regresi: target berupa angka kontinu.")
-        pilih = st.radio("Sumber data", ["Dataset IKP bawaan (514 kab/kota)", "Unggah file CSV / Excel",
-                                         "Dataset kosong (definisikan kolom)"], key="sumber_pilih")
-        if pilih.startswith("Dataset IKP"):
-            if st.button("Muat ulang dataset IKP bawaan", key="btn_src_ikp"):
-                st.session_state.sumber = "Dataset IKP bawaan"
-                st.session_state.cfg_reset = True
-                commit(data_bawaan(), "SUMBER", "memuat dataset IKP bawaan")
-        elif pilih.startswith("Unggah"):
-            st.subheader("1. Unggah dan cara membaca")
+    # Log
+    with t_log:
+        log = st.session_state.get("log", [])
+        if log:
+            tampil(pd.DataFrame(log).iloc[::-1], hide_index=True)
+        else:
+            st.info("Belum ada aktivitas CRUD pada sesi ini.")
+        p = jalur_db()
+        st.caption(f"Lokasi basis data SQLite: `{p}`" if p else "SQLite tidak dapat ditulis di lingkungan ini.")
+
+
+def halaman_sumber():
+    st.title("Sumber data")
+    st.markdown("Gunakan satu baris untuk setiap observasi dan satu kolom untuk setiap variabel. "
+                "Data aktif baru diganti setelah pilihanmu disimpan.")
+    with st.container(width=900):
+        opsi = ["Unggah file", "Buat tabel", "Contoh IKP"]
+        pilih = st.segmented_control("Sumber dataset", opsi, default=opsi[0], required=True, key="sumber_pilih")
+        if pilih == "Unggah file":
             up = st.file_uploader("Pilih file CSV atau Excel", type=["csv", "xlsx"], key="up_sumber")
             if up is not None:
                 try:
                     raw_bytes = up.getvalue()
-                    up_id = f"{up.name}_{len(raw_bytes)}"
+                    up_id = up.file_id
                     is_xlsx = up.name.lower().endswith(".xlsx")
                     sheet = None
                     if is_xlsx:
@@ -4093,7 +3374,7 @@ def halaman_data():
                     else:
                         bersih, lap = df_awal, lap_awal
 
-                    st.subheader("2. Hasil pembacaan")
+                    st.subheader("Pratinjau")
                     ket_fmt = (
                         f"{lap['format_dipakai']} (terdeteksi otomatis)"
                         if lap["format_diminta"] == "Otomatis"
@@ -4104,7 +3385,8 @@ def halaman_data():
                     )
                     if lap["peringatan_format"]:
                         st.warning(lap["peringatan_format"])
-                    tampil(lap["tabel"], hide_index=True)
+                    with st.expander("Rincian pembacaan per kolom"):
+                        tampil(lap["tabel"], hide_index=True)
                     if lap["kolom_gagal"]:
                         st.warning(
                             "Ada sel yang gagal dibaca sebagai angka pada kolom: "
@@ -4114,18 +3396,19 @@ def halaman_data():
                     st.caption("Pratinjau 15 baris pertama")
                     tampil(bersih.head(15))
 
-                    st.subheader("3. Target dan prediktor")
+                    st.subheader("Pilih kolom untuk analisis")
                     sig_baca = f"{sig_opsi}|{','.join(isi_bawah)}"
                     num_cols = kolom_numerik(bersih)
                     target_up = st.selectbox(
-                        "Target (wajib dipilih)",
+                        "Kolom yang ingin diprediksi (target)",
                         num_cols,
                         index=None,
-                        placeholder="Pilih target",
+                        placeholder="Pilih kolom angka atau kosongkan untuk eksplorasi", disabled=not num_cols,
                         key=f"up_target_{sig_baca}",
                     )
                     if not num_cols:
-                        st.warning("Belum ada kolom numerik yang terbaca. Periksa format angka atau baris judul.")
+                        st.info("Tabel ini bisa dibuka untuk eksplorasi. Regresi memerlukan target numerik. "
+                                "Jika angka terbaca sebagai teks, periksa format angka dan baris judul.")
                     opsi_num = [c for c in num_cols if c != target_up]
                     def_num = [c for c in opsi_num if not _kolom_mirip_id(bersih, c)]
                     num_up = st.multiselect(
@@ -4143,54 +3426,39 @@ def halaman_data():
                         placeholder="Pilih prediktor kategorik (opsional)",
                         key=f"up_cat_{sig_baca}_{target_up}",
                     )
-                    if st.button("Gunakan dataset ini", key="btn_src_up"):
-                        if target_up is None:
-                            st.warning("Pilih kolom target terlebih dahulu sebelum memakai dataset ini.")
-                        else:
-                            st.session_state.cfg_unggah = {
-                                "target": target_up,
-                                "num_feats": list(num_up),
-                                "cat_feats": list(cat_up),
-                            }
-                            st.session_state.sumber = up.name
-                            commit(bersih, "SUMBER", f"memuat file {up.name}")
+                    if target_up is not None and not (num_up or cat_up):
+                        st.caption("Pilih minimal satu prediktor, atau kosongkan target untuk eksplorasi saja.")
+                    if st.button("Gunakan untuk regresi" if target_up is not None else "Buka untuk eksplorasi",
+                                 disabled=bersih.empty or (target_up is not None and not (num_up or cat_up)),
+                                 type="primary", key="btn_src_up"):
+                        cfg = cfg_default(bersih)
+                        cfg.update(target=target_up, num_feats=list(num_up), cat_feats=list(cat_up))
+                        commit(bersih, "SUMBER", f"memuat {up.name}", sumber=up.name, cfg=cfg)
                 except Exception as e:
                     st.error(f"Gagal membaca file: {e}")
-        else:
+        elif pilih == "Buat tabel":
             teks = st.text_area("Satu kolom per baris, format  nama:tipe  (tipe: num atau txt)",
-                                "id_wilayah:txt\ny:num\nx1:num\nx2:num", key="def_kolom")
+                                "id:txt\nharga:num\nluas:num", key="def_kolom")
             if st.button("Buat dataset kosong", key="btn_src_empty"):
-                cols, ok = {}, True
+                cols = {}
                 for b in teks.splitlines():
                     if ":" in b:
                         n, t = b.split(":", 1)
                         cols[re.sub(r"\s+", "_", n.strip())] = (np.float64 if t.strip().startswith("num") else object)
                 if cols:
                     d0 = pd.DataFrame({k: pd.Series(dtype=v) for k, v in cols.items()})
-                    st.session_state.sumber = "Dataset kosong"
-                    commit(d0, "SUMBER", "membuat dataset kosong")
+                    commit(d0, "SUMBER", "membuat tabel kosong", sumber="Tabel manual", cfg=cfg_default(d0))
                 else:
                     st.warning("Definisi kolom belum valid.")
-        st.divider()
-        st.subheader("Reset dataset")
-        ok_reset = st.checkbox("Kembalikan ke dataset IKP bawaan", key="reset_ok")
-        if st.button("Reset sekarang", key="btn_reset"):
-            if ok_reset:
-                st.session_state.sumber = "Dataset IKP bawaan"
-                st.session_state.cfg_reset = True
-                commit(data_bawaan(), "RESET", "mengembalikan dataset IKP bawaan")
-            else:
-                st.warning("Centang konfirmasi terlebih dahulu sebelum melakukan reset.")
-
-    # Log
-    with t_log:
-        log = st.session_state.get("log", [])
-        if log:
-            tampil(pd.DataFrame(log).iloc[::-1], hide_index=True)
         else:
-            st.info("Belum ada aktivitas CRUD pada sesi ini.")
-        p = jalur_db()
-        st.caption(f"Lokasi basis data SQLite: `{p}`" if p else "SQLite tidak dapat ditulis di lingkungan ini.")
+            st.page_link(st.session_state._pages["ikp"], label="Lihat contoh tanpa mengganti dataset aktif")
+            st.caption("Untuk mencoba metode regresi pada 514 kabupaten/kota, gunakan salinan data IKP "
+                       "di bawah ini. Tindakan ini mengganti dataset aktif beserta konfigurasinya.")
+            if st.button("Gunakan data contoh IKP", key="btn_src_ikp"):
+                contoh = data_bawaan()
+                commit(contoh, "SUMBER", "memuat contoh IKP 2025", sumber="Contoh IKP 2025",
+                       cfg=cfg_default(contoh, contoh_ikp=True))
+
 
 
 # Halaman: konfigurasi
@@ -4199,16 +3467,16 @@ def halaman_konfigurasi():
     df, cfg = st.session_state.df, dict(st.session_state.cfg)
     num_all = kolom_numerik(df)
     if not num_all:
-        st.error("Dataset tidak memiliki kolom numerik. Unggah/isi data terlebih dahulu.")
+        st.info("Belum ada kolom angka untuk regresi. Tabel tetap bisa dibaca di Kelola data dan EDA.")
         return
     c1, c2 = st.columns(2)
     with c1:
-        idx_t = num_all.index(cfg["target"]) if cfg["target"] in num_all else len(num_all) - 1
-        target = st.selectbox("Variabel target (y)", num_all, index=idx_t, key="cf_target")
+        idx_t = num_all.index(cfg["target"]) if cfg["target"] in num_all else None
+        target = st.selectbox("Variabel target (y)", num_all, index=idx_t, placeholder="Pilih kolom angka", key="cf_target")
         derived = st.text_area(
             "Fitur turunan (opsional), satu per baris: nama = ekspresi",
             value=cfg.get("derived", ""), height=110, key="cf_derived",
-            help="Contoh: padi_per_kapita = produksi_padi / penduduk")
+            help="Contoh: harga_satuan = nilai_total / jumlah")
         turun_nama = nama_turunan(derived)
     with c2:
         opsi_num = [c for c in num_all if c != target] + [t for t in turun_nama if t not in num_all]
@@ -4224,7 +3492,7 @@ def halaman_konfigurasi():
         kel = st.selectbox("Imputasi median per kelompok (opsional)", pil_kel, index=idx_k, key="cf_kel")
 
         st.markdown("#### Struktur data")
-        opsi_str = ["Antardaerah / individu", "Runtut waktu"]
+        opsi_str = ["Observasi potong lintang", "Runtut waktu"]
         idx_str = 1 if cfg.get("struktur") == "runtut_waktu" else 0
         str_pilih = st.radio("Struktur data", opsi_str, index=idx_str, horizontal=True, key="cf_struktur")
         struktur = "runtut_waktu" if str_pilih == "Runtut waktu" else "antardaerah"
@@ -4293,17 +3561,21 @@ def halaman_konfigurasi():
                 corr_thr=float(corr_thr), flag_min=int(flag_min), test_size=float(test_size), seed=int(seed),
                 n_splits=int(n_splits), n_repeats=int(n_rep), mode=mode, pakai_mlp=bool(pakai_mlp),
                 pakai_xgb=bool(pakai_xgb) and ADA_XGB)
-    st.session_state.cfg = baru
+    if baru != cfg:
+        st.session_state.cfg = baru
+        if not simpan_db(st.session_state.sumber, baru):
+            st.warning("Pilihan analisis berlaku di sesi ini, tetapi tidak tersimpan ke SQLite.")
 
     n_var = len(baru["num_feats"]) + len(baru["cat_feats"])
-    n_obs = int(pd.to_numeric(df[target], errors="coerce").notna().sum())
-    st.markdown("#### Pemeriksaan syarat")
+    n_obs = int(df[target].notna().sum()) if target is not None else 0
+    st.markdown("#### Data untuk pemodelan")
     k1, k2, k3 = st.columns(3)
-    k1.metric("Variabel prediktor (≥ 10)", n_var, "memenuhi" if n_var >= 10 else "kurang dari 10",
-              delta_color="normal" if n_var >= 10 else "inverse", border=True)
-    k2.metric("Observasi (≥ 50)", n_obs, "memenuhi" if n_obs >= 50 else "kurang dari 50",
-              delta_color="normal" if n_obs >= 50 else "inverse", border=True)
+    k1.metric("Prediktor dipilih", n_var, border=True)
+    k2.metric("Baris dengan target terisi", n_obs, border=True)
     k3.metric("Kolom turunan terdefinisi", len(turun_nama), border=True)
+    if target is None:
+        st.info("Pilih kolom yang ingin diprediksi untuk memeriksa kesiapan data.")
+        return
 
     ctx = ambil_konteks()
     if not ctx["ok"]:
@@ -4334,7 +3606,7 @@ def halaman_konfigurasi():
 
 # Halaman: EDA
 def halaman_eda():
-    st.title("Exploratory Data Analysis (EDA)")
+    st.title("Eksplorasi data (EDA)")
     df, cfg = st.session_state.df, st.session_state.cfg
     if df.empty:
         st.info("Dataset kosong.")
@@ -4342,6 +3614,12 @@ def halaman_eda():
     d = turunkan(df, cfg.get("derived", ""))
     target = cfg["target"]
     num_d = kolom_numerik(d)
+    if not num_d:
+        st.caption("Dataset ini tidak memiliki kolom numerik. Pilih kolom untuk melihat frekuensi nilainya.")
+        c = st.selectbox("Kolom", list(d.columns), key="eda_frekuensi")
+        frek = d[c].value_counts(dropna=False).head(30).rename_axis("Nilai").reset_index(name="Jumlah baris")
+        tampil(frek, hide_index=True, alt="Tiga puluh nilai dengan frekuensi tertinggi.")
+        return
     def_sel = [c for c in ([target] + cfg["num_feats"]) if c in num_d]
     sel = st.multiselect("Variabel numerik yang dianalisis", num_d, default=def_sel or num_d[:10],
                          placeholder="Pilih variabel numerik", key="eda_sel")
@@ -4482,11 +3760,14 @@ def halaman_eda():
                 if len(sub) > 2:
                     fig = px.scatter(sub, x=x, y=target, color=None if warna.startswith("(") else warna,
                                      opacity=0.6, hover_name=d.loc[sub.index, lab] if lab else None)
-                    sl, ic, r, p, _ = stats.linregress(sub[x], sub[target])
-                    xx = np.linspace(sub[x].min(), sub[x].max(), 50)
-                    fig.add_trace(go.Scatter(x=xx, y=ic + sl * xx, mode="lines", name="garis regresi",
-                                             line=dict(color=pal()["aksen"])))
-                    grafik(tema(fig, 450, f"{target} vs {x}  (r = {r:.3f}, R² = {r ** 2:.3f}, p = {p:.3g})"))
+                    judul = f"{target} menurut {x}"
+                    if sub[x].nunique() > 1:
+                        sl, ic, r, p, _ = stats.linregress(sub[x], sub[target])
+                        xx = np.linspace(sub[x].min(), sub[x].max(), 50)
+                        fig.add_trace(go.Scatter(x=xx, y=ic + sl * xx, mode="lines", name="garis regresi",
+                                                 line=dict(color=pal()["aksen"])))
+                        judul += f" (r = {r:.3f}, R² = {r ** 2:.3f}, p = {p:.3g})"
+                    grafik(tema(fig, 450, judul))
                 if st.checkbox("Tampilkan semua scatter prediktor", key="eda_hub_all"):
                     ke = min(len(xs), 16)
                     baris = int(np.ceil(ke / 4))
@@ -4518,7 +3799,7 @@ def halaman_eda():
             ek = pd.DataFrame({"Label": d[lab] if lab else d.index.astype(str), "Jumlah kolom outlier": jumlah})
             st.markdown("Observasi paling sering tertandai outlier (IQR)")
             tampil(ek.sort_values("Jumlah kolom outlier", ascending=False).head(10), hide_index=True)
-            st.caption("Outlier yang mencerminkan wilayah nyata (bukan kesalahan entri) sebaiknya dipertahankan.")
+            st.caption("Nilai ekstrem belum tentu salah. Periksa catatan aslinya sebelum menghapus baris.")
 
     with t_vif:
         st.markdown("VIF dihitung manual: $VIF_j = \\dfrac{1}{1 - R_j^2}$ dengan $R_j^2$ dari regresi variabel $j$ "
@@ -4537,7 +3818,7 @@ def halaman_eda():
 
     with t_rank:
         if target in d.columns:
-            n = st.slider("Jumlah daerah/baris", 5, 30, 10, key="eda_rank_n")
+            n = st.slider("Jumlah baris", 5, 30, 10, key="eda_rank_n")
             r = d[[target]].copy()
             r["Label"] = d[lab] if lab else d.index.astype(str)
             r = r.dropna()
@@ -4590,7 +3871,7 @@ def halaman_praproses():
                        "Outlier Z>3": int(oz.sum()), "% Z": round(oz.mean() * 100, 2)})
     if ro:
         tampil(pd.DataFrame(ro), hide_index=True)
-    st.caption("Nilai ekstrem yang mewakili kondisi wilayah nyata dipertahankan; pengaruhnya diredam dengan transformasi log.")
+    st.caption("Praproses tidak membuang baris hanya karena nilainya ekstrem.")
 
     st.subheader("3. Transformasi logaritma")
     rl = []
@@ -4756,7 +4037,7 @@ def tampilkan_regresi_klasik(ctx):
               "Mode runtut waktu" if struktur == "runtut_waktu" else "Kolom klaster belum dipilih")
     st.caption(
         "HC3 tahan terhadap heteroskedastisitas (df = n - k). SE klaster menangani kemiripan residual "
-        "antardaerah dalam provinsi/klaster yang sama (df = G - 1); variabel dummy yang nilainya konstan "
+        "antarobservasi dalam kelompok yang sama (df = G - 1); variabel dummy yang nilainya konstan "
         "untuk seluruh anggota dalam satu klaster wajar kehilangan signifikansi."
     )
 
@@ -4910,7 +4191,7 @@ def tampilkan_regresi_klasik(ctx):
     auto_tanpa_penanganan = False
     if st_map.get("Autokorelasi") == "Tidak terpenuhi":
         if struktur == "antardaerah" and grup_tr is not None:
-            with st.expander(f"Penanganan autokorelasi antardaerah (kelompok {kol_kl})"):
+            with st.expander(f"Ketergantungan residual dalam kelompok {kol_kl}"):
                 m0 = hitung_moran_i(e, grup_tr.to_numpy(), n_perm=999, seed=0)
                 st.markdown(
                     f"Moran's I residual OLS (tetangga satu {kol_kl}, dinormalkan per baris): "
@@ -5031,10 +4312,6 @@ def tampilkan_regresi_klasik(ctx):
             })
     df_d3 = pd.DataFrame(baris_d3)
     tampil(df_d3.round(4), hide_index=True)
-    st.caption(
-        "Keterbatasan: regresi spasial penuh (SAR/SEM) tidak dibuat karena membutuhkan peta atau matriks "
-        "ketetanggaan antarwilayah."
-    )
 
     # D3b. Panel "Model alternatif" bila ada asumsi yang gagal ditangani
     asumsi_gagal = []
@@ -5104,15 +4381,13 @@ def halaman_uji():
     cfg = st.session_state.cfg
     D = daftar_model(cfg, len(ctx["info"]["kolom"]))
     total = sum(len(v["kandidat"]) for v in D.values())
-    st.markdown(
-        f"Seluruh {len(D)} metode dari tiga pendekatan diuji dengan *RepeatedKFold* "
-        f"({cfg['n_splits']}×{cfg['n_repeats']} = {cfg['n_splits'] * cfg['n_repeats']} lipatan) pada "
-        f"{len(ctx['y_tr'])} data latih ({total} kombinasi hiperparameter, cakupan *{cfg['mode']}*). "
-        f"Model terbaik dipilih dengan aturan satu galat baku: dari model yang RMSE CV-nya masih dalam "
-        f"1 SE dari RMSE CV terendah, dipilih yang paling sederhana. Semua model lalu diuji satu kali pada "
-        f"{len(ctx['y_te'])} data uji."
-    )
-    with st.expander("Daftar metode dan jumlah kandidat"):
+    st.markdown(f"{len(ctx['y_tr'])} baris untuk melatih model, {len(ctx['y_te'])} untuk menguji prediksinya. "
+                f"Ada {len(D)} metode yang bisa dibandingkan.")
+    with st.expander("Metode, kandidat, dan aturan pemilihan model"):
+        st.markdown(f"Validasi silang memakai RepeatedKFold dengan {cfg['n_splits']} lipatan dan "
+                    f"{cfg['n_repeats']} ulangan. Ada {total} kombinasi parameter pada mode {cfg['mode']}. "
+                    "Dari model dengan RMSE validasi dalam satu galat baku dari nilai terendah, "
+                    "dipilih model paling sederhana. Data uji hanya dipakai untuk evaluasi akhir.")
         tampil(pd.DataFrame([{"Metode": k, "Pendekatan": v["keluarga"], "Kandidat": len(v["kandidat"])}
                              for k, v in D.items()]), hide_index=True)
     # Hasil per metode disimpan selama data dan konfigurasi sama, jadi metode bisa diuji bertahap.
@@ -5129,8 +4404,7 @@ def halaman_uji():
     belum = [n for n in D if n not in per]
 
     st.markdown("#### Jalankan pengujian")
-    st.caption("Metode bisa diuji sekaligus atau satu per satu. Hasil metode yang sudah selesai disimpan, "
-               "lalu semuanya digabung dalam satu tabel peringkat di bawah.")
+    st.caption("Bisa bertahap. Hasil tiap metode tersimpan selama data dan konfigurasi tetap sama.")
     pilih = st.multiselect(
         "Pilih metode yang ingin diuji",
         list(D),
@@ -5197,6 +4471,7 @@ def halaman_uji():
     sig_kini = tanda_tangan(st.session_state.df, cfg)
     if st.session_state.get("hasil_sig") != sig_kini:
         st.warning("Data atau konfigurasi berubah sejak pengujian terakhir; jalankan ulang untuk memperbarui.")
+        return
 
     r = h["ringkas"]
     best = r.set_index("Model").loc[h["terbaik"]]
@@ -5328,7 +4603,7 @@ def halaman_uji():
         siap_waktu = struktur == "runtut_waktu" and kol_wk and kol_wk in ctx["d"].columns
         if not siap_grup and not siap_waktu:
             st.info(
-                "Validasi per kelompok atau per waktu belum aktif. Pilih kolom klaster (struktur antardaerah) "
+                "Validasi per kelompok atau per waktu belum aktif. Pilih kolom klaster untuk data potong lintang "
                 "atau pilih struktur Runtut waktu beserta kolom waktu di halaman Konfigurasi."
             )
         else:
@@ -6057,7 +5332,7 @@ def halaman_visual():
             fig = px.bar(long, x="fitur", y="Koefisien terstandar", color="Model", barmode="group")
             grafik(tema(fig, 420, "Koefisien terstandar model linear (15 fitur terbesar)"))
             st.caption("Fitur biner (dummy) tidak distandarkan sehingga koefisiennya tampak lebih besar.")
-        st.caption("Catatan: peringkat kepentingan pada indeks komposit sebagian mencerminkan bobot rumus penyusun indeks.")
+        st.caption("Kenaikan RMSE menunjukkan seberapa banyak model mengandalkan suatu fitur untuk memprediksi target.")
     with t5:
         kats = kolom_kategori(df)
         if not kats:
@@ -6248,7 +5523,7 @@ def susun_kesimpulan(ctx, h):
     except Exception as ex_diag:
         diag_asumsi = ex_diag
 
-    L.append("## RM1. Variabel yang paling berpengaruh\n")
+    L.append("## Prediktor yang paling membantu model\n")
     pe = h["penting"]
     if not pe.empty:
         top = pe.head(5)
@@ -6261,7 +5536,7 @@ def susun_kesimpulan(ctx, h):
                 if len(cv):
                     arah = " (arah " + ("positif" if cv.iloc[0] > 0 else "negatif") + " pada regresi berganda)"
             bagian.append(f"{rw['fitur']}{arah}, kenaikan RMSE saat diacak {rw['kepentingan']:.3f}")
-        kal_rm1 = "Berdasarkan *permutation importance* pada data uji model terbaik, lima fitur teratas adalah: " + "; ".join(bagian) + "."
+        kal_rm1 = f"Berdasarkan *permutation importance* pada data uji, {len(top)} fitur teratas: " + "; ".join(bagian) + "."
         if isinstance(diag_asumsi, tuple):
             _, _, tab_t, grup_tr = diag_asumsi
             if grup_tr is not None and tab_t["p Klaster"].notna().any():
@@ -6272,34 +5547,25 @@ def susun_kesimpulan(ctx, h):
                                 f"tetap signifikan pada taraf 5% sebagai faktor paling kokoh: "
                                 + ", ".join(f"`{v}`" for v in sig_kl) + ".")
         L.append(kal_rm1)
-        L.append(" Peringkat ini perlu dibaca hati-hati karena indeks komposit sebagian dibentuk dari indikator yang "
-                 "serumpun dengan prediktor; hasilnya bukan bukti hubungan sebab-akibat.\n")
-    L.append("## RM2. Perbandingan akurasi\n")
-    ml = r[r["Pendekatan"] == "Machine Learning"]
-    if "Regresi Berganda" in r.index:
-        ols = r.loc["Regresi Berganda"]
-        rival = "SVR" if "SVR" in r.index else (ml["RMSE CV"].idxmin() if len(ml) else None)
-        if rival:
-            rv = r.loc[rival]
-            sel = rv["RMSE CV"] - ols["RMSE CV"]
-            sel_u = rv["RMSE Uji"] - ols["RMSE Uji"]
-            lebih = rival if sel < 0 else "Regresi Berganda"
-            L.append(f"Pada validasi silang, {rival} memiliki RMSE CV {rv['RMSE CV']:.4f} dibanding "
-                     f"Regresi Berganda {ols['RMSE CV']:.4f} (selisih {sel:+.4f}). Pada data uji RMSE masing-masing "
-                     f"{rv['RMSE Uji']:.4f} dan {ols['RMSE Uji']:.4f} (selisih {sel_u:+.4f}; R² uji "
-                     f"{rv['R2 Uji']:.4f} vs {ols['R2 Uji']:.4f}). Dengan demikian {lebih} lebih akurat pada pembagian data ini.")
-            if not h["boot"].empty:
-                bb = h["boot"][h["boot"]["Pasangan (A - B)"] == f"{rival} - Regresi Berganda"]
-                if len(bb):
-                    x = bb.iloc[0]
-                    L.append(f" Bootstrap berpasangan: Δ RMSE rata-rata {x['Rata-rata Δ RMSE']:+.4f}, CI 95% "
-                             f"[{x['CI95 Bawah']:+.4f}; {x['CI95 Atas']:+.4f}] → "
-                             + ("selang tidak memuat nol pada data uji ini." if x["Signifikan (CI tak memuat 0)"]
-                                else "selang memuat nol, selisihnya tidak nyata.")
-                             + " Bootstrap ini hanya mengacak ulang baris data uji dengan model tetap, jadi "
-                               "keragaman dari cara membagi data tidak ikut terhitung.")
-            L.append("\n")
-    L.append("## RM3. Penyebab selisih performa\n")
+        L.append(" Peringkat ini mengukur kepentingan untuk prediksi, bukan hubungan sebab-akibat.\n")
+    L.append("## Perbandingan akurasi\n")
+    if len(r) >= 2:
+        acuan = "Regresi Berganda" if "Regresi Berganda" in r.index else terendah
+        rival = best if best != acuan else r.drop(index=acuan)["RMSE CV"].idxmin()
+        a, b = r.loc[acuan], r.loc[rival]
+        L.append(f"Pada validasi silang, RMSE {acuan} adalah {a['RMSE CV']:.4f} dan {rival} {b['RMSE CV']:.4f}. "
+                 f"Pada data uji, RMSE masing-masing {a['RMSE Uji']:.4f} dan {b['RMSE Uji']:.4f}. "
+                 "RMSE yang lebih kecil berarti galat prediksi lebih rendah.")
+        if not h["boot"].empty:
+            bb = h["boot"][h["boot"]["Pasangan (A - B)"] == f"{rival} - {acuan}"]
+            if len(bb):
+                x = bb.iloc[0]
+                L.append(f" Bootstrap berpasangan ({rival} dikurangi {acuan}): Δ RMSE rata-rata "
+                         f"{x['Rata-rata Δ RMSE']:+.4f}, CI 95% [{x['CI95 Bawah']:+.4f}; {x['CI95 Atas']:+.4f}]. "
+                         "Bootstrap mengacak ulang baris data uji dengan model tetap.")
+    else:
+        L.append("Baru satu metode yang diuji. Jalankan metode lain untuk membandingkan galatnya.")
+    L.append("\n## Diagnostik regresi linier\n")
     if isinstance(diag_asumsi, tuple):
         tab, vif, _, _ = diag_asumsi
         tb = tab.set_index("Uji")
@@ -6315,9 +5581,9 @@ def susun_kesimpulan(ctx, h):
         if dw_k:
             dw_v = tb.loc[dw_k[0], "Statistik"]
             dw_p = tb.loc[dw_k[0], "p-value"]
-            poin.append(f"**Autokorelasi antardaerah**: Durbin-Watson = {dw_v:.4f}, p permutasi = {dw_p:.4f}: " + (
-                "residual antardaerah berdekatan dalam urutan data saling mirip (pengelompokan spasial)." if dw_p < 0.05
-                else "tidak terdeteksi autokorelasi antardaerah pada taraf 5%."))
+            poin.append(f"**Urutan residual**: Durbin-Watson = {dw_v:.4f}, p permutasi = {dw_p:.4f}: " + (
+                "residual baris berurutan cenderung mirip. Periksa apakah urutan baris bermakna." if dw_p < 0.05
+                else "tidak ada indikasi autokorelasi positif pada urutan baris ini pada taraf 5%."))
         bp = [i for i in tb.index if "Breusch" in i]
         gl = [i for i in tb.index if "Glejser" in i]
         if bp:
@@ -6373,14 +5639,14 @@ def susun_kesimpulan(ctx, h):
             else f"berbeda dengan versi validasi acak (RMSE CV terendah {terendah}, terbaik aturan 1 SE {best})."
         )
         L.append(
-            "Hasil bergantung pada cara pembagian data, kualitas data sumber, dan sifat indeks komposit target. "
+            "Hasil bergantung pada data dan cara membagi observasi latih serta uji. "
             f"Pada validasi {h_kel['ket']}, model terbaik adalah {nm_k} "
             f"(RMSE {top_k['RMSE CV per kelompok']:.4f}, R² {top_k['R2 CV per kelompok']:.4f}; "
             f"selisih {top_k['Selisih']:+.4f} dibanding CV acak), {ket_beda}"
         )
     else:
-        L.append("Hasil bergantung pada cara pembagian data, kualitas data sumber, dan sifat indeks komposit target. "
-                 "Validasi tambahan (misalnya *GroupKFold* per provinsi) disarankan sebelum model dipakai untuk kebijakan.")
+        L.append("Hasil berlaku untuk pembagian data ini. Jika observasi berkelompok atau berurutan waktu, "
+                 "periksa juga validasi yang mengikuti struktur tersebut.")
     return "\n".join(L)
 
 
@@ -6401,7 +5667,7 @@ def halaman_kesimpulan():
 
 # Aplikasi utama
 MENU = [
-    "Beranda", "Data & CRUD", "Konfigurasi", "EDA", "Praproses",
+    "Beranda", "Kelola data", "Konfigurasi", "EDA", "Praproses",
     "Regresi Klasik", "Uji Seluruh Metode", "Hitung Manual", "Visualisasi", "Prediksi", "Kesimpulan",
 ]
 
@@ -6409,26 +5675,18 @@ MENU = [
 def inisialisasi():
     ss = st.session_state
     if "df" not in ss:
-        df, log = muat_db()
-        if df is None or df.shape[1] == 0:
-            df, log = data_bawaan(), []
-            ss.sumber = "Dataset IKP bawaan"
-            simpan_db(df, log)
-        else:
-            ss.sumber = "Dataset tersimpan (SQLite)"
-        ss.df = df.reset_index(drop=True)
+        df, log, sumber, tersimpan = muat_db()
+        ss.df = df if df is not None else pd.DataFrame()
         ss.log = log
+        ss.sumber = sumber or "Belum ada dataset"
         ss.versi_editor = 0
+        if tersimpan is not None:
+            ss.cfg_baru = tersimpan
     skema = tuple(ss.df.columns)
-    cfg_up = ss.pop("cfg_unggah", None)
-    cfg_rst = ss.pop("cfg_reset", False)
-    if cfg_up is not None or cfg_rst or ss.get("skema") != skema or "cfg" not in ss:
+    cfg_baru = ss.pop("cfg_baru", None)
+    if cfg_baru is not None or ss.get("skema") != skema or "cfg" not in ss:
         ss.skema = skema
-        ss.cfg = cfg_default(ss.df)
-        if cfg_up is not None:
-            ss.cfg["target"] = cfg_up["target"]
-            ss.cfg["num_feats"] = list(cfg_up["num_feats"])
-            ss.cfg["cat_feats"] = list(cfg_up["cat_feats"])
+        ss.cfg = cfg_baru if cfg_baru is not None else cfg_default(ss.df)
         for k_lama in [k for k in list(ss.keys()) if k.startswith(("cf_", "eda_"))]:
             ss.pop(k_lama, None)
         ss.pop("hasil", None)
@@ -6442,7 +5700,7 @@ def inisialisasi():
         ss.pop("penanganan_sig", None)
     else:
         if "kol_klaster" not in ss.cfg:
-            ss.cfg["kol_klaster"] = "provinsi" if "provinsi" in ss.df.columns else None
+            ss.cfg["kol_klaster"] = None
         if "struktur" not in ss.cfg:
             ss.cfg["struktur"] = "antardaerah"
         if "kol_waktu" not in ss.cfg:
@@ -6476,7 +5734,7 @@ def nama_fitur_ikp(k):
 def konteks_ikp():
     """Langkah yang sama dengan ambil_konteks, tetapi selalu untuk data IKP bawaan."""
     df = data_bawaan()
-    cfg = cfg_default(df)
+    cfg = cfg_default(df, contoh_ikp=True)
     d_awal = turunkan(df, cfg.get("derived", ""))
     y_terisi = pd.to_numeric(d_awal[cfg["target"]], errors="coerce").dropna()
     idx_tr_df, idx_te_df, _, _ = bagi_data(pd.DataFrame(index=y_terisi.index), y_terisi, cfg["test_size"], cfg["seed"])
@@ -6530,27 +5788,30 @@ def _koma(x, d=2):
 
 
 def halaman_ikp():
-    p = pal()
-    pages = st.session_state.get("_pages", {})
-    with st.spinner("Menyiapkan analisis IKP..."):
-        df, cfg, ctx = konteks_ikp()
-        h = hasil_ikp()
-    rata_prov = df.groupby("provinsi")["ikp"].mean().sort_values()
-    p1, p2 = rata_prov.index[0], rata_prov.index[1]
-    m = h["m_uji"]
-    kepala(
-        "Studi kasus · Indeks Ketahanan Pangan 2025",
-        f"IKP terendah terkumpul di {p1} dan {p2}",
-        f"Rata-rata IKP {p1} {_koma(rata_prov.iloc[0])} dan {p2} {_koma(rata_prov.iloc[1])}, "
-        f"jauh di bawah rata-rata nasional {_koma(df['ikp'].mean())}. Halaman ini merangkum sebaran IKP, "
-        f"faktor yang paling berkaitan, dan seberapa tepat model SVR menebak IKP tiap daerah.",
-        [(f"{len(df)}", "kab/kota"), (f"{df['provinsi'].nunique()}", "provinsi"),
-         (_koma(df["ikp"].mean()), "rata-rata IKP"), (_koma(m["RMSE"]), "RMSE uji SVR")],
-        byline="Selalu memakai data IKP bawaan. Halaman ini tidak berubah saat dataset lain diunggah.",
-    )
+    st.title("Analisis IKP 2025")
+    df, _, ctx = konteks_ikp()
+    st.caption(f"Contoh analisis dengan data tetap: {len(df)} kabupaten/kota di {df['provinsi'].nunique()} provinsi. "
+               "Membuka contoh ini tidak mengganti dataset atau model aktif.")
+    bagian = st.segmented_control("Bagian analisis IKP", ["Wilayah", "Cari daerah", "Prediktor", "Model SVR", "Sumber"],
+                                  default="Wilayah", required=True, wrap=True,
+                                  label_visibility="collapsed", key="ikp_bagian")
+    if bagian == "Wilayah":
+        _ikp_sebaran(df)
+    elif bagian == "Cari daerah":
+        _ikp_cari(df, ctx)
+    elif bagian == "Sumber":
+        _ikp_sumber()
+    else:
+        with st.spinner("Menyiapkan hasil model..."):
+            h = hasil_ikp()
+        if bagian == "Prediktor":
+            _ikp_prediktor(h)
+        else:
+            _ikp_ketepatan(df, ctx, h)
 
-    # Tentang IKP
-    st.subheader("1. Tentang IKP")
+
+def _ikp_sumber():
+    st.subheader("Sumber dan bobot IKP")
     k1, k2 = st.columns([1.35, 1])
     with k1:
         st.markdown(
@@ -6570,26 +5831,38 @@ def halaman_ikp():
     with k2:
         tampil(pd.DataFrame({"Aspek": ["Ketersediaan pangan", "Keterjangkauan pangan", "Pemanfaatan pangan"],
                              "Bobot": ["0,335", "0,330", "0,335"]}), hide_index=True)
+    with st.expander("Kamus variabel IKP"):
+        tampil(pd.DataFrame(KAMUS_VARIABEL.items(), columns=["Variabel", "Keterangan"]), hide_index=True,
+               alt="Definisi dan satuan variabel IKP.")
+    _ikp_keterbatasan()
 
-    # Sebaran
-    st.subheader("2. Sebaran IKP")
-    terendah5 = set(rata_prov.index[:5])
+
+def _ikp_sebaran(df):
+    p = pal()
+    rata_prov = df.groupby("provinsi")["ikp"].mean().sort_values()
+    st.subheader("Rata-rata IKP per provinsi")
+    semua = st.checkbox("Tampilkan semua provinsi", key="ikp_semua_provinsi")
+    rata = rata_prov if semua else rata_prov.head(5)
     fig = go.Figure(go.Bar(
-        x=rata_prov.values, y=rata_prov.index, orientation="h",
-        marker_color=[p["bata"] if n in terendah5 else p["netral"] for n in rata_prov.index],
-        hovertemplate="%{y}: %{x:.2f}<extra></extra>"))
-    fig.add_vline(x=df["ikp"].mean(), line_dash="dot", line_color=p["tinta"],
-                  annotation_text="rata-rata nasional", annotation_position="top")
-    tema(fig, tinggi=max(420, 22 * len(rata_prov)), judul="Rata-rata IKP per provinsi")
-    fig.update_layout(showlegend=False, yaxis=dict(showgrid=False, dtick=1), xaxis_title="IKP")
-    grafik(fig)
-    st.caption("Lima provinsi dengan rata-rata terendah diberi warna merah bata.")
+        x=rata.values, y=rata.index, orientation="h", width=0.55,
+        marker_color=[p["aksen"] if n in rata_prov.index[:5] else p["netral"] for n in rata.index],
+        text=[angka_id(v, 1) for v in rata], textposition="outside", cliponaxis=False,
+        hovertemplate="%{y}: %{text}<extra></extra>"))
+    fig.add_vline(x=df["ikp"].mean(), line_dash="dot", line_color=p["tinta"], line_width=1)
+    tema(fig, tinggi=70 + 31 * len(rata))
+    fig.update_layout(showlegend=False, xaxis=dict(title="Skor IKP", range=[0, 100]),
+                      yaxis=dict(showgrid=False, dtick=1, autorange="reversed", automargin=True))
+    label_sumbu_daerah(fig, rata.index)
+    grafik(fig, alt="Rata-rata IKP per provinsi, diurutkan dari yang terendah.")
+    st.caption(f"{rata_prov.index[0]} dan {rata_prov.index[1]} memiliki rata-rata terendah. "
+               f"Garis putus-putus: rata-rata seluruh kabupaten/kota ({angka_id(df['ikp'].mean())}).")
 
     urut_w = df.groupby("wilayah")["ikp"].median().sort_values().index.tolist()
     fig = px.box(df, x="ikp", y="wilayah", category_orders={"wilayah": urut_w}, points="outliers",
                  hover_data=["kab_kota", "provinsi"], color_discrete_sequence=[p["aksen"]])
     tema(fig, tinggi=360, judul="IKP per wilayah pulau")
     fig.update_layout(xaxis_title="IKP", yaxis_title="")
+    label_sumbu_daerah(fig, urut_w)
     grafik(fig)
 
     kol = ["kab_kota", "provinsi", "tipe", "ikp"]
@@ -6602,56 +5875,60 @@ def halaman_ikp():
         st.markdown("10 kab/kota dengan IKP tertinggi")
         tampil(df.nlargest(10, "ikp")[kol].rename(columns=ganti), hide_index=True)
 
-    # Faktor penentu
-    st.subheader("3. Faktor yang paling berkaitan dengan IKP")
+
+def _ikp_prediktor(h):
+    p = pal()
+    st.subheader("Prediktor IKP")
     tab_t = h["tab_t"].copy()
     tab_t["Nama"] = tab_t["Variabel"].map(nama_fitur_ikp)
     tab_t = tab_t.reindex(tab_t["Koefisien"].abs().sort_values().index)
     sig = tab_t["p Klaster"] < 0.05
-    f1, f2 = st.columns(2)
+    f2, f1 = st.tabs(["SVR", "Regresi linier"])
     with f1:
         fig = go.Figure(go.Bar(
-            x=tab_t["Koefisien"], y=tab_t["Nama"], orientation="h",
+            x=tab_t["Koefisien"], y=[f"{n} *" if s else n for n, s in zip(tab_t["Nama"], sig)], orientation="h",
             marker_color=[p["aksen"] if s else p["netral"] for s in sig],
             customdata=tab_t["p Klaster"], hovertemplate="%{y}: %{x:.3f} (p klaster %{customdata:.4f})<extra></extra>"))
-        tema(fig, tinggi=560, judul="Koefisien OLS terstandar")
+        tema(fig, tinggi=70 + 31 * len(tab_t), judul="Koefisien OLS terstandar")
         fig.update_layout(showlegend=False, yaxis=dict(showgrid=False, dtick=1), xaxis_title="Koefisien")
+        label_sumbu_daerah(fig, fig.data[0].y)
         grafik(fig)
-        st.caption(f"Warna gelap: signifikan 5% dengan SE klaster provinsi ({int(sig.sum())} dari {len(tab_t)} variabel). "
-                   "Fitur numerik distandarkan, jadi koefisiennya adalah perubahan IKP per satu simpangan baku.")
+        st.caption(f"Tanda * menunjukkan {int(sig.sum())} dari {len(tab_t)} variabel yang signifikan pada taraf 5% "
+                   "dengan galat baku per klaster provinsi. Koefisien numerik dibaca per satu simpangan baku. "
+                   "Untuk variabel 0/1, koefisien adalah selisih dari kelompok pembanding.")
+        numerik = ~tab_t["Variabel"].astype(str).str.match(r"(wilayah_|tipe_|hilang_)")
+        utama = tab_t[numerik].iloc[::-1].head(3)
+        st.markdown("Tiga koefisien numerik terbesar menurut nilai mutlak: "
+                    + ", ".join(f"{n} ({_koma(b)})" for n, b in zip(utama["Nama"], utama["Koefisien"])) + ".")
     tab_pi = h["tab_pi"].copy()
     tab_pi["Nama"] = tab_pi["Variabel"].map(nama_fitur_ikp)
     tab_pi = tab_pi.iloc[::-1]
     with f2:
+        atas = tab_pi.iloc[-1]
+        st.markdown(f"Saat nilai {atas['Nama'].lower()} diacak, RMSE uji naik {angka_id(atas['Kenaikan RMSE'])} "
+                    "poin IKP. Kenaikannya paling besar di antara prediktor yang diuji.")
         fig = go.Figure(go.Bar(
             x=tab_pi["Kenaikan RMSE"], y=tab_pi["Nama"], orientation="h", marker_color=p["oker"],
             error_x=dict(type="data", array=tab_pi["SD"], color=p["redup"], thickness=1),
             hovertemplate="%{y}: %{x:.3f}<extra></extra>"))
-        tema(fig, tinggi=560, judul="Kepentingan fitur pada SVR (permutasi, data uji)")
+        tema(fig, tinggi=70 + 31 * len(tab_pi), judul="Kepentingan prediktor SVR")
         fig.update_layout(showlegend=False, yaxis=dict(showgrid=False, dtick=1),
                           xaxis_title="Kenaikan RMSE saat fitur diacak")
+        label_sumbu_daerah(fig, tab_pi["Nama"])
         grafik(fig)
-        st.caption("Makin panjang batang, makin besar kenaikan galat saat fitur itu diacak. "
-                   "Garis tipis adalah simpangan baku dari 30 ulangan.")
-    biner = tab_t["Variabel"].astype(str).str.match(r"(wilayah_|tipe_|hilang_)")
-    top_ols = tab_t[~biner].iloc[::-1].head(3)
-    top_pi = h["tab_pi"].head(3)
-    st.markdown(
-        "Wilayah, kota, dan penanda kosong bernilai 0 atau 1, jadi koefisiennya dibaca sebagai selisih IKP dibanding "
-        "kelompok pembanding. Di antara fitur numerik, tiga koefisien terbesar adalah "
-        + ", ".join(f"{nama_fitur_ikp(v)} ({_koma(b)}, IKP {'naik' if b > 0 else 'turun'} saat nilainya naik)"
-                    for v, b in zip(top_ols["Variabel"], top_ols["Koefisien"]))
-        + ". Pada SVR, tiga fitur yang paling menaikkan galat saat diacak adalah "
-        + ", ".join(nama_fitur_ikp(v) for v in top_pi["Variabel"]) + "."
-    )
+        st.caption("Garis tipis menunjukkan simpangan baku dari 30 pengacakan. Kenaikan RMSE mengukur "
+                   "kepentingan untuk prediksi, bukan signifikansi statistik.")
 
-    # Ketepatan per daerah
-    st.subheader("4. Ketepatan model per daerah")
-    c = st.columns(4)
-    kartu(c[0], "RMSE uji", fmt(m["RMSE"]))
-    kartu(c[1], "MAE uji", fmt(m["MAE"]))
-    kartu(c[2], "R² uji", fmt(m["R2"]))
-    kartu(c[3], "RMSE CV per provinsi", fmt(h["cv_prov"]))
+
+def _ikp_ketepatan(df, ctx, h):
+    p = pal()
+    m = h["m_uji"]
+    st.subheader("Ketepatan prediksi SVR")
+    with st.grid(4, min_column_width=140):
+        st.metric("RMSE uji", angka_id(m["RMSE"]))
+        st.metric("MAE uji", angka_id(m["MAE"]))
+        st.metric("R² uji", angka_id(m["R2"], 3))
+        st.metric("RMSE CV per provinsi", angka_id(h["cv_prov"]))
     uji = df.loc[ctx["X_te"].index, ["kab_kota", "provinsi", "wilayah", "ikp"]].copy()
     uji["Prediksi"] = h["pred"].loc[uji.index]
     uji["Galat"] = (uji["ikp"] - uji["Prediksi"]).abs()
@@ -6679,23 +5956,25 @@ def halaman_ikp():
         f"{_koma(h['cv_acak'], 4)} ke {_koma(h['cv_prov'], 4)}. Model lebih dapat dipercaya untuk provinsi yang "
         f"sudah ada di data latih."
     )
-    if "uji" in pages:
-        st.page_link(pages["uji"], label="Lihat perbandingan 13 metode di Uji Seluruh Metode")
+    st.page_link(st.session_state._pages["uji"], label="Bandingkan metode regresi")
 
-    # Cari kab/kota
-    st.subheader("5. Cari kab/kota")
+
+def _ikp_cari(df, ctx):
+    st.subheader("Skor dan prediksi per daerah")
     opsi = (df["kab_kota"] + ", " + df["provinsi"]).tolist()
     pilih = st.selectbox("Pilih kab/kota", opsi, index=None, placeholder="Ketik nama kab/kota", key="ikp_cari")
     if pilih is not None:
+        with st.spinner("Menyiapkan prediksi daerah..."):
+            h = hasil_ikp()
         i = df.index[opsi.index(pilih)]
         baris = df.loc[i]
         peringkat = int(df["ikp"].rank(ascending=False, method="min").loc[i])
         status = "data uji" if i in ctx["X_te"].index else "data latih"
-        c = st.columns(4)
-        kartu(c[0], "IKP", _koma(baris["ikp"]))
-        kartu(c[1], "Peringkat nasional", f"{peringkat} dari {len(df)}")
-        kartu(c[2], f"Prediksi SVR ({status})", _koma(h["pred"].loc[i]))
-        kartu(c[3], "Rata-rata provinsi", _koma(df.loc[df["provinsi"] == baris["provinsi"], "ikp"].mean()))
+        with st.grid(4, min_column_width=140):
+            st.metric("IKP", _koma(baris["ikp"]))
+            st.metric(f"Peringkat dari {len(df)}", str(peringkat))
+            st.metric(f"Prediksi SVR ({status})", _koma(h["pred"].loc[i]))
+            st.metric("Rata-rata provinsi", _koma(df.loc[df["provinsi"] == baris["provinsi"], "ikp"].mean()))
         if status == "data latih":
             st.caption("Daerah ini dipakai melatih model, jadi prediksinya lebih optimistis daripada daerah data uji.")
         ind = [k for k in ["miskin", "pengeluaran", "air_minum", "sanitasi", "stunting", "rls", "uhh", "tpak",
@@ -6709,8 +5988,9 @@ def halaman_ikp():
                      np.where(tb["Nilai"] < tb["Median nasional"], "lebih rendah", "sama")))
         tampil(tb.round(2), hide_index=True, height=36 * (len(tb) + 1) + 3)
 
-    # Keterbatasan
-    st.subheader("6. Keterbatasan")
+
+def _ikp_keterbatasan():
+    st.subheader("Keterbatasan")
     st.markdown(
         "- IKP adalah indeks gabungan, dan sebagian prediktor merupakan komponennya.\n"
         "- Tahun data tidak seragam. Sebagian besar 2025, stunting dari SSGI 2024, dan air minum Lanny Jaya "
@@ -6723,47 +6003,27 @@ def halaman_ikp():
 
 
 def baris_status(wadah=None):
-    from html import escape
-    p = pal()
     df = st.session_state.df
     cfg = st.session_state.cfg
     sig_kini = tanda_tangan(df, cfg)
     h = st.session_state.get("hasil") if st.session_state.get("hasil_sig") == sig_kini else None
-    sumber_raw = str(st.session_state.get("sumber", "-"))
-    if "IKP" in sumber_raw or (
-        sumber_raw == "Dataset tersimpan (SQLite)"
-        and cfg.get("target") == "ikp"
-        and "provinsi" in df.columns
-    ):
-        sumber_ringkas = "Dataset IKP 2025"
-    else:
-        sumber_ringkas = sumber_raw
-    target_str = cfg.get("target") or "-"
-    terbaik = h["terbaik"] if h else "belum diuji"
-    teks = (
-        f"Dashboard Analisis Regresi · {escape(sumber_ringkas)} · "
-        f"{len(df):,} × {df.shape[1]} · target {escape(str(target_str))} · "
-        f"model terbaik {escape(str(terbaik))}"
-    )
-    html_bar = (
-        f"<style>"
-        f".status-bar{{"
-        f"font-family:{FONT_TEKS};font-size:0.8rem;line-height:1.5;"
-        f"color:{p['redup']};border-bottom:1px solid {p['garis']};"
-        f"padding:0 0 0.5rem;margin:0 0 0.75rem;"
-        f"font-variant-numeric:tabular-nums;overflow-wrap:anywhere;"
-        f"}}"
-        f"</style>"
-        f'<div class="status-bar" role="status">{teks}</div>'
-    )
-    (wadah if wadah is not None else st).html(html_bar)
+    sumber = st.session_state.sumber
+    target = cfg.get("target")
+    rincian = [f"Data aktif: {sumber} ({angka_id(len(df), 0)} baris, {df.shape[1]} kolom)"]
+    if target is not None:
+        rincian.append(f"Target: {target}")
+    if h:
+        rincian.append(f"Model terpilih: {h['terbaik']}")
+    teks = ". ".join(escape(b) for b in rincian) + "."
+    (wadah if wadah is not None else st).html(f'<div class="status-bar" role="status">{teks}</div>')
 
 
 def main():
     st.set_page_config(page_title="Dashboard Analisis Regresi", layout="wide", initial_sidebar_state="collapsed")
     inisialisasi()
     pg_beranda = st.Page(halaman_beranda, title="Beranda", url_path="beranda", default=True)
-    pg_data = st.Page(halaman_data, title="Data & CRUD", url_path="data")
+    pg_sumber = st.Page(halaman_sumber, title="Sumber data", url_path="sumber-data")
+    pg_data = st.Page(halaman_data, title="Kelola data", url_path="data")
     pg_konf = st.Page(halaman_konfigurasi, title="Konfigurasi", url_path="konfigurasi")
     pg_eda = st.Page(halaman_eda, title="EDA", url_path="eda")
     pg_pra = st.Page(halaman_praproses, title="Praproses", url_path="praproses")
@@ -6773,9 +6033,10 @@ def main():
     pg_visual = st.Page(halaman_visual, title="Visualisasi", url_path="visualisasi")
     pg_pred = st.Page(halaman_prediksi, title="Prediksi", url_path="prediksi")
     pg_kes = st.Page(halaman_kesimpulan, title="Kesimpulan", url_path="kesimpulan")
-    pg_ikp = st.Page(halaman_ikp, title="Analisis IKP", url_path="analisis-ikp")
+    pg_ikp = st.Page(halaman_ikp, title="IKP 2025", url_path="analisis-ikp")
     st.session_state._pages = {
         "beranda": pg_beranda,
+        "sumber": pg_sumber,
         "data": pg_data,
         "konfigurasi": pg_konf,
         "eda": pg_eda,
@@ -6793,16 +6054,23 @@ def main():
     seksi_hasil = [pg_pred, pg_kes]
     nav = st.navigation(
         {
-            "": [pg_beranda, pg_ikp],
-            "Data & Persiapan": seksi_data,
-            "Pemodelan & Validasi": seksi_model,
+            "": [pg_beranda, pg_sumber],
+            "Persiapan data": seksi_data,
+            "Pemodelan": seksi_model,
             "Hasil": seksi_hasil,
+            "Contoh": [pg_ikp],
         },
         position="top",
     )
-    seksi_aktif = 3 if nav in seksi_data else (4 if nav in seksi_model else (5 if nav in seksi_hasil else None))
+    seksi_aktif = 3 if nav in seksi_data else 4 if nav in seksi_model else 5 if nav in seksi_hasil else 6 if nav == pg_ikp else None
     gaya(seksi_aktif=seksi_aktif)
-    slot_status = st.empty() if nav not in (pg_beranda, pg_ikp) else None
+    halaman_kerja = nav not in (pg_beranda, pg_sumber, pg_ikp)
+    if halaman_kerja and not len(st.session_state.df.columns):
+        st.title(nav.title)
+        st.info("Belum ada dataset aktif. Unggah file atau buat tabel terlebih dahulu.")
+        st.page_link(pg_sumber, label="Buka sumber data")
+        return
+    slot_status = st.empty() if halaman_kerja else None
     if slot_status is not None:
         baris_status(slot_status)
     nav.run()
