@@ -4,6 +4,16 @@ Aplikasi Streamlit untuk mengeksplorasi tabel dan membandingkan metode regresi. 
 
 **Contoh → IKP 2025** menampilkan studi kasus 514 kabupaten/kota (Data Mining B, Kelompok 2) tanpa mengganti data kerja. Untuk mencoba metode sendiri pada data itu, pilih **Sumber data → Contoh IKP → Gunakan data contoh IKP**.
 
+[Buka dashboard cadangan](https://nosreme1234-dashboard-regresi-ikp-app-revisi-tampilan-nqjquo.streamlit.app/). Aplikasi ini terpisah dari [dashboard IKP utama](https://dashboard-regresi-ikp.streamlit.app/).
+
+## Analisis tambahan
+
+Ketiga menu memakai dataset aktif. Saat mengunggah file, target regresi boleh dikosongkan. Untuk mencoba data bawaan, buka **Sumber data → Contoh IKP → Gunakan data contoh IKP**.
+
+- **Spasial** membandingkan indikator antarwilayah. Analisis ketetanggaan geografis membutuhkan kolom lintang dan bujur asli; dataset IKP bawaan tidak memuat koordinat.
+- **Klaster** mengelompokkan observasi berdasarkan kemiripan indikator numerik dengan K-Means, tanpa label kelas. Lihat ukuran dan profil tiap klaster untuk menafsirkan hasilnya.
+- **Klasifikasi** membandingkan prediksi model terhadap label kelas pada data uji. Pilih kolom kelas dari tabel, atau bentuk dua kelas prioritas dari skor IKP 2025 tanpa memakai skor tersebut sebagai prediktor.
+
 ## Menjalankan di Lokal
 
 Pastikan Python 3.10 ke atas sudah terpasang, lalu jalankan dari dalam folder ini supaya konfigurasi tema di `.streamlit/config.toml` ikut terbaca:

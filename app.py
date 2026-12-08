@@ -45,6 +45,10 @@ from sklearn.preprocessing import PolynomialFeatures, PowerTransformer, SplineTr
 from sklearn.svm import SVR
 from sklearn.tree import DecisionTreeRegressor
 
+from analisis_klasifikasi import halaman as halaman_klasifikasi
+from analisis_klaster import halaman as halaman_klaster
+from analisis_spasial import halaman as halaman_spasial
+
 try:  # XGBoost bersifat opsional
     from xgboost import XGBRegressor
     ADA_XGB = True
@@ -534,7 +538,7 @@ def gaya(seksi_aktif=None):
     px.defaults.template = t
     px.defaults.color_discrete_sequence = list(pio.templates[t].layout.colorway)
     st.html(GAYA_CSS)
-    if seksi_aktif in (3, 4, 5, 6):
+    if seksi_aktif in (3, 4, 5, 6, 7):
         st.html(f"""<style>
         [data-testid="stTopNav"] > .rc-overflow-item:nth-child({seksi_aktif}) [data-testid="stTopNavSection"] {{
           border-bottom: 2px solid {pal()['aksen']}; font-weight: 600;
@@ -1221,7 +1225,7 @@ def cek_kelayakan(df, cfg):
     if (target is None or target not in d_all.columns
             or not pd.api.types.is_numeric_dtype(d_all[target])
             or pd.api.types.is_bool_dtype(d_all[target])):
-        return [("galat", "Target harus kolom angka. Dashboard ini khusus regresi.")]
+        return [("galat", "Untuk regresi, pilih target berupa kolom angka di Konfigurasi.")]
 
     y_semua = pd.to_numeric(d_all[target], errors="coerce")
     y_valid = y_semua.dropna()
@@ -2985,8 +2989,8 @@ def halaman_beranda():
     st.title("Dashboard analisis regresi")
     tampil_flash()
     if not len(df.columns):
-        st.markdown("Mulai dengan tabel CSV atau Excel. Pilih angka yang ingin diprediksi, "
-                    "misalnya harga rumah, penjualan, atau waktu pengiriman.")
+        st.markdown("Mulai dengan tabel CSV atau Excel. Pilih regresi untuk memprediksi angka, "
+                    "atau buka Analisis tambahan untuk analisis spasial, klaster, dan klasifikasi.")
         if st.button("Unggah CSV atau Excel", icon=":material/upload_file:", type="primary"):
             st.switch_page(pages["sumber"])
         st.caption("Belum punya file? Contoh berikut bisa dibuka tanpa mengganti data kerja.")
@@ -3014,7 +3018,8 @@ def halaman_beranda():
         else:
             st.subheader("Cuplikan data")
             tampil(df.head(10), hide_index=True, alt="Sepuluh baris pertama dataset aktif.")
-            st.caption("Data bisa dieksplorasi tanpa target. Untuk melatih model, pilih satu kolom angka di Konfigurasi.")
+            st.caption("Spasial dan klaster tidak memerlukan target. Pilih target kelas di Klasifikasi "
+                       "atau target numerik di Konfigurasi untuk regresi.")
 
         h = st.session_state.get("hasil")
         if h and st.session_state.get("hasil_sig") == tanda_tangan(df, cfg):
@@ -3400,10 +3405,10 @@ def halaman_sumber():
                     sig_baca = f"{sig_opsi}|{','.join(isi_bawah)}"
                     num_cols = kolom_numerik(bersih)
                     target_up = st.selectbox(
-                        "Kolom yang ingin diprediksi (target)",
+                        "Target regresi (opsional)",
                         num_cols,
                         index=None,
-                        placeholder="Pilih kolom angka atau kosongkan untuk eksplorasi", disabled=not num_cols,
+                        placeholder="Kosongkan untuk spasial, klaster, atau klasifikasi", disabled=not num_cols,
                         key=f"up_target_{sig_baca}",
                     )
                     if not num_cols:
@@ -3452,7 +3457,7 @@ def halaman_sumber():
                     st.warning("Definisi kolom belum valid.")
         else:
             st.page_link(st.session_state._pages["ikp"], label="Lihat contoh tanpa mengganti dataset aktif")
-            st.caption("Untuk mencoba metode regresi pada 514 kabupaten/kota, gunakan salinan data IKP "
+            st.caption("Untuk mencoba analisis pada 514 kabupaten/kota, gunakan salinan data IKP "
                        "di bawah ini. Tindakan ini mengganti dataset aktif beserta konfigurasinya.")
             if st.button("Gunakan data contoh IKP", key="btn_src_ikp"):
                 contoh = data_bawaan()
@@ -6034,6 +6039,11 @@ def main():
     pg_pred = st.Page(halaman_prediksi, title="Prediksi", url_path="prediksi")
     pg_kes = st.Page(halaman_kesimpulan, title="Kesimpulan", url_path="kesimpulan")
     pg_ikp = st.Page(halaman_ikp, title="IKP 2025", url_path="analisis-ikp")
+    seksi_tambahan = [
+        st.Page(halaman_spasial, title="Spasial", url_path="spasial"),
+        st.Page(halaman_klaster, title="Klaster", url_path="klaster"),
+        st.Page(halaman_klasifikasi, title="Klasifikasi", url_path="klasifikasi"),
+    ]
     st.session_state._pages = {
         "beranda": pg_beranda,
         "sumber": pg_sumber,
@@ -6059,10 +6069,13 @@ def main():
             "Pemodelan": seksi_model,
             "Hasil": seksi_hasil,
             "Contoh": [pg_ikp],
+            "Analisis tambahan": seksi_tambahan,
         },
         position="top",
     )
-    seksi_aktif = 3 if nav in seksi_data else 4 if nav in seksi_model else 5 if nav in seksi_hasil else 6 if nav == pg_ikp else None
+    seksi_aktif = next((i for i, halaman in enumerate(
+        (seksi_data, seksi_model, seksi_hasil, [pg_ikp], seksi_tambahan), start=3
+    ) if nav in halaman), None)
     gaya(seksi_aktif=seksi_aktif)
     halaman_kerja = nav not in (pg_beranda, pg_sumber, pg_ikp)
     if halaman_kerja and not len(st.session_state.df.columns):

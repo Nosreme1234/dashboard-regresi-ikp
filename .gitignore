@@ -1,6 +1,9 @@
 /*
 !/.gitignore
 !/app.py
+!/analisis_spasial.py
+!/analisis_klaster.py
+!/analisis_klasifikasi.py
 !/requirements.txt
 !/README.md
 !/.streamlit/
