@@ -3309,9 +3309,9 @@ def halaman_beranda():
             st.page_link(pages["ikp"], label="Lihat analisis IKP", width="stretch")
 
     # Ringkasan dataset aktif (pakai ulang logika kepala(), netral untuk data apa pun)
-    y = pd.to_numeric(df[target], errors="coerce") if target in df.columns else None
+    y = pd.to_numeric(df[target], errors="coerce") if not ikp and target in df.columns else None
     erat = None
-    if y is not None:
+    if y is not None and h is None:
         kand = [c for c in kolom_numerik(df) if c != target]
         if kand:
             r = df[kand].apply(pd.to_numeric, errors="coerce").corrwith(y).dropna()
@@ -3319,26 +3319,26 @@ def halaman_beranda():
                 c_erat = r.abs().idxmax()
                 erat = (c_erat, float(r[c_erat]))
 
-    def nama_var(c):
-        return re.sub(r"\s*\(.*\)$", "", KAMUS_VARIABEL.get(c, c)) if ikp else c
-
     nt = "IKP" if ikp else (str(target) if target else "target")
-    if h is not None and h["terbaik"] in h["ringkas"]["Model"].values:
-        b_ = h["ringkas"].set_index("Model").loc[h["terbaik"]]
-        judul = f"{h['terbaik']} menebak {nt} dengan selisih rata-rata {angka_id(b_['MAE Uji'])}"
-        lede = (
-            f"Dari {n_metode} metode regresi, {h['terbaik']} dipilih dengan aturan satu galat baku. "
-            f"Di data uji, RMSE {angka_id(b_['RMSE Uji'])} dan R² {angka_id(b_['R2 Uji'])}."
-        )
+    if ikp:
+        judul = ("Prediksi Indeks Ketahanan Pangan Kabupaten/Kota di Indonesia Tahun 2025 "
+                 "Menggunakan Perbandingan Regresi Linier Berganda, Ridge dan Support Vector Regression")
+        lede = f"Data mencakup {len(df)} kabupaten/kota di {df['provinsi'].nunique()} provinsi."
     elif erat:
         arah = "makin rendah" if erat[1] < 0 else "makin tinggi"
-        judul = f"Makin tinggi {nama_var(erat[0]).lower() if ikp else erat[0]}, {arah} {nt}"
+        judul = f"Makin tinggi {erat[0]}, {arah} {nt}"
         lede = (
             f"Korelasi keduanya {angka_id(erat[1])} pada {len(df)} baris. Model terbaik muncul setelah "
             f"pengujian {n_metode} metode di halaman Uji Seluruh Metode."
         )
     else:
         judul, lede = f"Analisis regresi {nt}", f"{len(df)} baris, {n_metode} metode regresi."
+    if h is not None and h["terbaik"] in h["ringkas"]["Model"].values:
+        b_ = h["ringkas"].set_index("Model").loc[h["terbaik"]]
+        if not ikp:
+            judul = f"{h['terbaik']} menebak {nt} dengan selisih rata-rata {angka_id(b_['MAE Uji'])}"
+        lede = (f"Dari {len(h['ringkas'])} metode yang diuji, {h['terbaik']} dipilih dengan aturan satu galat baku. "
+                f"Di data uji, RMSE {angka_id(b_['RMSE Uji'])} dan R² {angka_id(b_['R2 Uji'])}.")
 
     angka = [
         (f"{len(df):,}", "baris"),
@@ -4754,11 +4754,6 @@ def tampilkan_regresi_klasik(ctx):
     else:
         kartu(c_rb[2], "Signifikan 5% (SE Klaster)", "-",
               "Mode runtut waktu" if struktur == "runtut_waktu" else "Kolom klaster belum dipilih")
-    st.caption(
-        "HC3 tahan terhadap heteroskedastisitas (df = n - k). SE klaster menangani kemiripan residual "
-        "antardaerah dalam provinsi/klaster yang sama (df = G - 1); variabel dummy yang nilainya konstan "
-        "untuk seluruh anggota dalam satu klaster wajar kehilangan signifikansi."
-    )
 
     # Uji asumsi
     st.subheader("3. Uji asumsi")
@@ -6558,10 +6553,7 @@ def halaman_ikp():
             "Metode 2025 memakai 12 indikator dengan bobot yang sama untuk kabupaten dan kota. "
             "Nilai IKP adalah gabungan tiga aspek, dan makin tinggi nilainya makin tahan wilayah itu."
         )
-        st.markdown(
-            "Prediktor berasal dari data kelompok (BPS), stunting dari SSGI 2024, serta pelengkap rata-rata lama "
-            "sekolah dan produksi padi Jawa Tengah dari BPS 2025."
-        )
+        st.markdown("Data pelengkap untuk rata-rata lama sekolah dan produksi padi Jawa Tengah berasal dari BPS 2025.")
         st.info(
             "Sebagian prediktor (penduduk miskin, akses air minum, stunting, dan rata-rata lama sekolah) ikut "
             "menyusun IKP. Karena itu R² yang tinggi sebagian berasal dari rumus indeks. Model ini dipakai untuk "
@@ -6708,18 +6700,6 @@ def halaman_ikp():
             np.where(tb["Nilai"] > tb["Median nasional"], "lebih tinggi",
                      np.where(tb["Nilai"] < tb["Median nasional"], "lebih rendah", "sama")))
         tampil(tb.round(2), hide_index=True, height=36 * (len(tb) + 1) + 3)
-
-    # Keterbatasan
-    st.subheader("6. Keterbatasan")
-    st.markdown(
-        "- IKP adalah indeks gabungan, dan sebagian prediktor merupakan komponennya.\n"
-        "- Tahun data tidak seragam. Sebagian besar 2025, stunting dari SSGI 2024, dan air minum Lanny Jaya "
-        "dari data 2024.\n"
-        "- Kolom BPJS dibuang karena 35% kosong (15 provinsi tanpa data).\n"
-        "- Sarana kesehatan 18 daerah dan sanitasi 1 daerah di Papua diisi dengan median wilayah.\n"
-        "- Model dengan efek tetap provinsi (bagian penanganan di Regresi Klasik) bisa lebih tepat, tetapi hanya "
-        "untuk provinsi yang ada di data latih."
-    )
 
 
 def baris_status(wadah=None):
