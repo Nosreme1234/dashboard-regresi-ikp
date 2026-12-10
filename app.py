@@ -2641,7 +2641,7 @@ def penanganan_huber(X_tr, y_tr, pra, lipat, Xs, y):
         "rmse_cv": float(rm.mean()),
         "r2_cv": float(r2.mean()),
         "sebelum": n0["ringkas"],
-        "sesudah": f"Tahan pencilan ({n1['ringkas']})",
+        "sesudah": f"Tahan terhadap outlier ({n1['ringkas']})",
         "status_sesudah": n1["status"],
         "coef": np.asarray(hub.coef_, float),
         "intercept": float(hub.intercept_),
@@ -3309,9 +3309,9 @@ def halaman_beranda():
             st.page_link(pages["ikp"], label="Lihat analisis IKP", width="stretch")
 
     # Ringkasan dataset aktif (pakai ulang logika kepala(), netral untuk data apa pun)
-    y = pd.to_numeric(df[target], errors="coerce") if not ikp and target in df.columns else None
+    y = pd.to_numeric(df[target], errors="coerce") if target in df.columns else None
     erat = None
-    if y is not None and h is None:
+    if not ikp and y is not None and h is None:
         kand = [c for c in kolom_numerik(df) if c != target]
         if kand:
             r = df[kand].apply(pd.to_numeric, errors="coerce").corrwith(y).dropna()
@@ -3438,7 +3438,7 @@ def halaman_beranda():
         (
             "Kelompok 1",
             "Data dan persiapan",
-            "Unggah berkas CSV atau Excel dengan format angka Indonesia maupun internasional, kelola baris dan kolom di SQLite, lalu tentukan target serta struktur data. Periksa sebaran variabel, korelasi, pencilan, dan hasil praproses sebelum membangun model.",
+            "Unggah berkas CSV atau Excel dengan format angka Indonesia maupun internasional, kelola baris dan kolom di SQLite, lalu tentukan target serta struktur data. Periksa sebaran variabel, korelasi, outlier, dan hasil praproses sebelum membangun model.",
             [("data", "Data & CRUD"), ("konfigurasi", "Konfigurasi"), ("eda", "EDA"), ("praproses", "Praproses")],
         ),
         (
@@ -3472,7 +3472,7 @@ def halaman_beranda():
     langkah = [
         ("一", "Unggah data", "Terima CSV atau Excel, rapikan angka Indonesia, isi sel gabung, dan cek laporan baca."),
         ("二", "Konfigurasi", "Tentukan target kontinu, prediktor, struktur antardaerah atau runtut waktu, dan CV."),
-        ("三", "Eksplorasi", "Cek ringkasan statistik, sebaran, pencilan, VIF awal, dan praproses dari data latih."),
+        ("三", "Eksplorasi", "Cek ringkasan statistik, sebaran, outlier, VIF awal, dan praproses dari data latih."),
         ("四", "Regresi klasik", "Hitung OLS, uji F, uji t robust, lima uji asumsi, lalu coba penanganan langsung."),
         ("五", "Uji metode", "Bandingkan 13 model dengan validasi silang berulang, bootstrap, dan validasi kelompok."),
         ("六", "Kesimpulan", "Prediksi data baru, unduh model .joblib, dan baca jawaban otomatis di halaman akhir."),
