@@ -2494,31 +2494,6 @@ def buang_vif_bertahap(Xs_df, ambang=10.0):
     }
 
 
-def hitung_moran_i(e, grup, n_perm=999, seed=0):
-    """Moran's I dengan matriks ketetanggaan satu kelompok (dinormalkan per baris) dan permutasi."""
-    e = np.asarray(e, float)
-    g = np.asarray(pd.Series(grup).astype(object).where(pd.Series(grup).notna(), "_NA_").astype(str))
-    n = len(e)
-    W = (g[:, None] == g[None, :]).astype(float)
-    np.fill_diagonal(W, 0.0)
-    row_sum = W.sum(axis=1, keepdims=True)
-    W = np.where(row_sum > 0, W / np.where(row_sum > 0, row_sum, 1.0), 0.0)
-    S0 = float(W.sum())
-    z = e - e.mean()
-    denom = float(z @ z)
-    e_i = -1.0 / max(n - 1, 1)
-    if S0 <= 0 or denom <= 0:
-        return {"I": np.nan, "E_I": e_i, "p": np.nan, "n": n}
-    I_val = float((n / S0) * (z @ W @ z) / denom)
-    rng = np.random.default_rng(int(seed))
-    Ip = np.empty(int(n_perm), dtype=float)
-    for i in range(int(n_perm)):
-        zp = rng.permutation(z)
-        Ip[i] = (n / S0) * (zp @ W @ zp) / denom
-    p_val = float((1 + np.sum(Ip >= I_val)) / (int(n_perm) + 1))
-    return {"I": I_val, "E_I": e_i, "p": p_val, "n": n}
-
-
 def uji_breusch_godfrey(Xs, e):
     """Uji Breusch-Godfrey orde 1: regresi e_t pada X dan e_{t-1} (e_0 = 0), LM = n * R^2 ~ chi2(1)."""
     Xs = np.asarray(Xs, float)
@@ -2752,68 +2727,6 @@ def penanganan_pls(X_tr, y_tr, pra, lipat, Xs_df, y):
         "status_sesudah": "Terpenuhi",
         "k_terbaik": terbaik[2],
         "riwayat": pd.DataFrame(riwayat),
-    }
-
-
-def penanganan_efek_tetap(X_tr, y_tr, pra, lipat, Xs, y, grup_tr, grup_s=None):
-    """Efek tetap kelompok (dummy drop_first) di dalam lipatan CV dan uji ulang Moran's I."""
-    g_ser = pd.Series(grup_tr).reset_index(drop=True)
-    g_str = g_ser.astype(object).where(g_ser.notna(), "_NA_").astype(str)
-    gs_ser = pd.Series(grup_tr if grup_s is None else grup_s).reset_index(drop=True)
-    gs_str = gs_ser.astype(object).where(gs_ser.notna(), "_NA_").astype(str)
-    rm_list, r2_list = [], []
-    for tr_pos, va_pos in lipat:
-        pr = clone(pra)
-        Xt = pr.fit_transform(X_tr.iloc[tr_pos])
-        Xv = pr.transform(X_tr.iloc[va_pos])
-        gt = g_str.iloc[tr_pos].to_numpy()
-        gv = g_str.iloc[va_pos].to_numpy()
-        lv = sorted(pd.unique(gt).tolist())[1:]
-        if lv:
-            Dt = np.column_stack([(gt == v).astype(float) for v in lv])
-            Dv = np.column_stack([(gv == v).astype(float) for v in lv])
-            Ztr, Zva = np.column_stack([Xt, Dt]), np.column_stack([Xv, Dv])
-        else:
-            Ztr, Zva = Xt, Xv
-        b, _, _, _ = _ols_lstsq(Ztr, y_tr.iloc[tr_pos].to_numpy(float))
-        pred = b[0] + Zva @ b[1:]
-        yv = y_tr.iloc[va_pos].to_numpy(float)
-        rm_list.append(float(np.sqrt(np.mean((yv - pred) ** 2))))
-        r2_list.append(float(r2_score(yv, pred)))
-
-    Xs_arr = np.asarray(Xs, float)
-    if Xs_arr.ndim == 1:
-        Xs_arr = Xs_arr[:, None]
-    y_arr = np.asarray(y, float)
-    _, e0, _, _ = _ols_lstsq(Xs_arr, y_arr)
-    m0 = hitung_moran_i(e0, gs_str.to_numpy())
-    lv_all = sorted(pd.unique(gs_str.to_numpy()).tolist())[1:]
-    if lv_all:
-        D_all = np.column_stack([(gs_str.to_numpy() == v).astype(float) for v in lv_all])
-        Z_all = np.column_stack([Xs_arr, D_all])
-    else:
-        Z_all = Xs_arr
-    _, e1, _, _ = _ols_lstsq(Z_all, y_arr)
-    m1 = hitung_moran_i(e1, gs_str.to_numpy())
-    st1 = "Terpenuhi" if (np.isfinite(m1["p"]) and m1["p"] > 0.05) else "Tidak terpenuhi"
-    n_grup = int(gs_str.nunique())
-    m_rata = len(gs_str) / max(n_grup, 1)
-    catatan = (
-        f"Nilai Moran's I negatif setelah efek tetap ({m1['I']:.3f}) adalah wajar karena residual sudah "
-        f"dipusatkan per kelompok; untuk rata-rata {m_rata:.1f} anggota per kelompok, ekspektasinya sekitar "
-        f"-1/({m_rata:.1f} - 1) = {-1.0 / max(m_rata - 1.0, 1.0):.3f}."
-    )
-    return {
-        "penanganan": "Efek tetap kelompok",
-        "asumsi": "Autokorelasi",
-        "rmse_cv": float(np.mean(rm_list)),
-        "r2_cv": float(np.mean(r2_list)),
-        "sebelum": f"Moran's I = {m0['I']:.3f} (p = {_fmt_p(m0['p'])})",
-        "sesudah": f"Moran's I = {m1['I']:.3f} (p = {_fmt_p(m1['p'])})",
-        "status_sesudah": st1,
-        "moran_sebelum": m0,
-        "moran_sesudah": m1,
-        "catatan": catatan,
     }
 
 
@@ -3291,7 +3204,7 @@ def halaman_beranda():
   <img class="lp-hero-bg" src="{uri_hero}" alt="" width="1200" height="420"/>
   <img class="lp-hero-kumo" src="{uri_kumo}" alt="" width="1200" height="180"/>
   <div class="lp-hero-body">
-    <div class="lp-kicker">Data Mining B · Kelompok 2</div>
+    <div class="lp-kicker">Data Mining B · Kelompok 1</div>
     <div class="lp-hero-title">Dashboard Analisis Regresi</div>
     <p class="lp-hero-tag">Unggah data, uji asumsi klasik, bandingkan 13 metode regresi, lalu baca kesimpulannya dalam satu alur kerja.</p>
     <p class="lp-hero-note">Dashboard ini untuk regresi: target berupa angka kontinu.</p>
@@ -3760,8 +3673,8 @@ def halaman_beranda():
 <footer class="lp-footer">
   <img class="lp-footer-enso" src="{uri_enso}" alt="" width="44" height="44"/>
   <div class="lp-footer-text">
-    <div class="lp-footer-h">Kelompok 2 · Data Mining B · Institut Teknologi Kalimantan (ITK)</div>
-    <p class="lp-footer-m">Ahmad Fauzan (16241002) · Alesandria Azzahra (16241004) · Naufal Rahman (16241040)</p>
+    <div class="lp-footer-h">Kelompok 1 · Data Mining B · Institut Teknologi Kalimantan (ITK)</div>
+    <p class="lp-footer-m">Ahmad Fauzan (16241002) · Alesandria Azzahra (16241004) · Muhammad Ikhwan Habibi (16241034) · Naufal Rahman (16241040)</p>
   </div>
 </footer>
 """)
@@ -4906,27 +4819,22 @@ def tampilkan_regresi_klasik(ctx):
     if st_map.get("Autokorelasi") == "Tidak terpenuhi":
         if struktur == "antardaerah" and grup_tr is not None:
             with st.expander(f"Penanganan autokorelasi antardaerah (kelompok {kol_kl})"):
-                m0 = hitung_moran_i(e, grup_tr.to_numpy(), n_perm=999, seed=0)
+                n_sig_kl = int((tab_t["p Klaster"] < 0.05).sum())
                 st.markdown(
-                    f"Moran's I residual OLS (tetangga satu {kol_kl}, dinormalkan per baris): "
-                    f"I = {m0['I']:.4f}, E[I] = {m0['E_I']:.4f}, p permutasi (999 kali) = {_fmt_p(m0['p'])}."
+                    f"Residual daerah dalam satu {kol_kl} saling mirip (Durbin-Watson = {hitung_dw(e):.4f}). "
+                    f"Autokorelasi tidak membuat koefisien OLS bias, tetapi membuat galat baku biasa terlalu kecil. "
+                    f"Penanganannya memakai SE klaster {kol_kl} pada uji t di bagian 2: koefisien tetap, "
+                    f"galat baku dan p-value dikoreksi ({n_sig_kl} dari {n_tot_var} variabel signifikan 5%)."
                 )
-                st.markdown(
-                    f"SE klaster {kol_kl} sudah dihitung di bagian 2 ({int((tab_t['p Klaster'] < 0.05).sum())} dari {n_tot_var} variabel signifikan 5%)."
-                )
-                if st.button("Coba Efek tetap kelompok", key="btn_pen_fe"):
-                    g_tr_all = ctx["d"].loc[ctx["X_tr"].index, kol_kl]
-                    pen_hasil["efek_tetap"] = penanganan_efek_tetap(
-                        ctx["X_tr"], ctx["y_tr"], ctx["pra"], lipat_cv, X_arr, y_arr, g_tr_all, grup_s=grup_tr
-                    )
-                if "efek_tetap" in pen_hasil:
-                    fe = pen_hasil["efek_tetap"]
-                    st.markdown(
-                        f"Efek tetap {kol_kl}: RMSE CV {fe['rmse_cv']:.4f}, R² CV {fe['r2_cv']:.4f}. "
-                        f"Moran's I berubah dari {fe['moran_sebelum']['I']:.4f} menjadi {fe['moran_sesudah']['I']:.4f} "
-                        f"(p = {_fmt_p(fe['moran_sesudah']['p'])}, {fe['status_sesudah']})."
-                    )
-                    st.caption(fe["catatan"])
+                pen_hasil["se_klaster"] = {
+                    "penanganan": f"SE klaster {kol_kl}",
+                    "rmse_cv": ols_rm,
+                    "r2_cv": ols_r2,
+                    "asumsi": "Autokorelasi",
+                    "sebelum": f"DW = {hitung_dw(e):.3f}",
+                    "sesudah": f"SE tahan korelasi dalam {kol_kl} (prediksi tetap OLS)",
+                    "status_sesudah": "Inferensi robust",
+                }
         elif pakai_waktu:
             with st.expander(f"Penanganan autokorelasi runtut waktu (kolom {kol_wk})"):
                 dw0 = hitung_dw(e)
@@ -5026,10 +4934,6 @@ def tampilkan_regresi_klasik(ctx):
             })
     df_d3 = pd.DataFrame(baris_d3)
     tampil(df_d3.round(4), hide_index=True)
-    st.caption(
-        "Keterbatasan: regresi spasial penuh (SAR/SEM) tidak dibuat karena membutuhkan peta atau matriks "
-        "ketetanggaan antarwilayah."
-    )
 
     # D3b. Panel "Model alternatif" bila ada asumsi yang gagal ditangani
     asumsi_gagal = []
@@ -6311,7 +6215,8 @@ def susun_kesimpulan(ctx, h):
             dw_v = tb.loc[dw_k[0], "Statistik"]
             dw_p = tb.loc[dw_k[0], "p-value"]
             poin.append(f"**Autokorelasi antardaerah**: Durbin-Watson = {dw_v:.4f}, p permutasi = {dw_p:.4f}: " + (
-                "residual antardaerah berdekatan dalam urutan data saling mirip (pengelompokan spasial)." if dw_p < 0.05
+                "residual antardaerah berdekatan dalam urutan data saling mirip (mengelompok per kelompok/provinsi), "
+                "sehingga uji t dibaca dengan SE klaster." if dw_p < 0.05
                 else "tidak terdeteksi autokorelasi antardaerah pada taraf 5%."))
         bp = [i for i in tb.index if "Breusch" in i]
         gl = [i for i in tb.index if "Glejser" in i]

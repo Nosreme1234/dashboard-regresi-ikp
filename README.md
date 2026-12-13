@@ -1,6 +1,6 @@
 # Dashboard Analisis Regresi IKP 2025
 
-Aplikasi Streamlit untuk analisis regresi pada data Indeks Ketahanan Pangan (IKP) 2025 di 514 kabupaten/kota Indonesia (Tugas Besar Data Mining B, Kelompok 2). Pengguna juga dapat mengunggah data CSV atau Excel lain yang memiliki target numerik kontinu.
+Aplikasi Streamlit untuk analisis regresi pada data Indeks Ketahanan Pangan (IKP) 2025 di 514 kabupaten/kota Indonesia (Tugas Besar Data Mining B, Kelompok 1). Pengguna juga dapat mengunggah data CSV atau Excel lain yang memiliki target numerik kontinu.
 
 Dashboard online: https://dashboard-regresi-ikp.streamlit.app/
 
