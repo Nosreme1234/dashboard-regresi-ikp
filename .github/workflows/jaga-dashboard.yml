@@ -1,0 +1,43 @@
+# Streamlit Cloud menidurkan app setelah 12 jam tanpa pengunjung. Workflow ini
+# membuka dashboard dengan browser karena ping HTTP biasa tidak membangunkannya.
+name: Jaga dashboard tetap online
+
+on:
+  schedule:
+    - cron: "17 */6 * * *" # 02.17, 08.17, 14.17, 20.17 WITA
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/jaga-dashboard.yml]
+
+permissions: {}
+
+jobs:
+  buka:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: pip install playwright==1.66.1
+      - name: Buka dashboard
+        shell: python
+        run: |
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as p:
+              page = p.chromium.launch(channel="chrome").new_page()
+              page.goto("https://dashboard-regresi-ikp.streamlit.app/", wait_until="commit")
+              tombol = page.get_by_role("button", name="get this app back up")
+              # siap = tersambung, app.py selesai jalan, dan tidak menampilkan error Python
+              siap = page.frame_locator('iframe[title="streamlitApp"]').locator(
+                  '[data-test-connection-state="CONNECTED"][data-test-script-state="notRunning"]'
+                  ':not(:has([data-testid="stException"]))'
+              )
+              for _ in range(60):  # paling lama sekitar 5 menit
+                  if siap.count():
+                      print("Dashboard online.")
+                      break
+                  if tombol.count():
+                      print("::warning::Dashboard tidur, tombol bangun ditekan.")
+                      tombol.click()
+                  page.wait_for_timeout(5_000)
+              else:
+                  raise SystemExit("Dashboard tidak terbuka dalam 5 menit.")
